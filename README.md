@@ -18,3 +18,6 @@ See [V0.5 testnet guide](docs/V0.5-testnet.md). Contract deployment starts pause
 
 ## V0.6 — Bot finalisation
 See [V0.6 guide](docs/V0.6-finalisation.md). No payout or notification services enabled by default.
+
+## V0.7 — Sponsorship infrastructure
+See [V0.7 guide](docs/V0.7-sponsors.md). Sponsored discovery defaults off; revenue ledger is manual and does not collect money.

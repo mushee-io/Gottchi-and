@@ -6,10 +6,11 @@ import {randomBytes,randomUUID} from "node:crypto";
 import {verifyMessage} from "viem";
 import {challengeMessage,testnetId} from "./testnet-rules.mjs";
 import {installAdmin} from "./admin.js";
+import {installSponsors,sponsorMenuEnabled} from "./sponsors.js";
 import { walletAddress,referralId,eligible,claimGate,rewardSplit } from "./domain.mjs";
 
 
-const menu=()=>new InlineKeyboard().text("Tasks","tasks").text("Claim","claim").row().text("Wallet","wallet").text("Invite friends","invite").row().text("History","history").text("Help","help");
+const menu=()=>{const k=new InlineKeyboard().text("Tasks","tasks").text("Claim","claim").row().text("Wallet","wallet").text("Invite friends","invite").row().text("History","history").text("Help","help");if(sponsorMenuEnabled())k.row().text("Discover · Sponsored","sponsor:browse");return k;};
 const back=()=>new InlineKeyboard().text("Back to home","home");
 async function verify(ctx:Context,id:number,tasks:db.Task[]){
  return Promise.all(tasks.map(async t=>{
@@ -28,6 +29,7 @@ export function createBot(token:string) {
   await next();
  });
  installAdmin(bot);
+ installSponsors(bot);
  const id=(ctx:Context)=>ctx.from!.id;
  async function home(ctx:Context){
   await db.walletMode(id(ctx),false);await db.cancelChallenge(id(ctx));const p=await db.profile(id(ctx));
