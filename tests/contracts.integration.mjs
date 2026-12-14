@@ -7,6 +7,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import {mnemonicToAccount} from "viem/accounts";
 import {createPublicClient,createWalletClient,http,defineChain,parseEther,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
 import {compile} from "../scripts/compile-contracts.mjs";
+import {inspect,parsePlan} from "../scripts/testnet-deployment-plan.mjs";
 const artifacts=compile();
 const chain=id=>defineChain({id,name:"Local EVM",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:["http://127.0.0.1:8545"]}},testnet:true});
 async function fixture(t,id=31337){
@@ -83,6 +84,10 @@ for(const id of [84532,11155420,763373])test("local testnet chain "+id+" deploy 
  const token=await deploy(owner,T,[parseEther("150")]),distributor=await deploy(owner,D,[token,owner.account.address,operator.account.address]);
  const call=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
  await call(owner,token,T.abi,"transfer",[distributor,parseEther("150")]);
+ const network=({84532:"base",11155420:"optimism",763373:"ink"})[id];
+ const config=parsePlan(network,{chainId:id,paused:true,deployer:owner.account.address,admin:user.account.address,operator:operator.account.address,supply:"150",token,distributor},"verify");
+ // Existing fixture owns distributor; verify exact runtime and actual on-chain owner using fixture data.
+ const result=await inspect(pub,{...config,admin:owner.account.address},artifacts,"verify");assert.equal(result.verified,true);assert.equal(result.paused,true);
  await call(owner,distributor,D.abi,"unpause");
  const key="0x"+"1".padStart(64,"0");
  await call(operator,distributor,D.abi,"distribute",[key,user.account.address,parseEther("100"),referrer.account.address,parseEther("25"),parseEther("25")]);
