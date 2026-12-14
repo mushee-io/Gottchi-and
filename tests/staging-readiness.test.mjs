@@ -13,6 +13,10 @@ test("staging audit requires locked controls and nonprivileged role",()=>{
  assert.ok(assess(null,env).includes("CONTROL_ROWS_MISSING"));
  assert.ok(assess(row,{...env,TELEGRAM_WEBHOOK_ENABLED:"true"}).length);
  assert.ok(assess(row,{...env,BASE_OPERATOR_KEY:"fixture"}).includes("UNNEEDED_SECRET_PRESENT"));
+ assert.ok(assess(row,{...env,TELEGRAM_WEBHOOK_SECRET:"fixture"}).includes("UNNEEDED_SECRET_PRESENT"));
+ assert.ok(assess(row,{...env,BASE_ADMIN_KEY:"fixture"}).includes("UNNEEDED_SECRET_PRESENT"));
+ assert.ok(assess(row,{...env,CONFIRM_TESTNET_DEPLOY:"base"}).includes("UNEXPECTED_ACTIVATION_CONFIRMATION"));
+ assert.ok(assess(row,{...env,CONFIRM_WEBHOOK_REGISTRATION:"testnet"}).includes("UNEXPECTED_ACTIVATION_CONFIRMATION"));
 });
 test("homepage uses real health response and never claims success on errors",async()=>{
  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
