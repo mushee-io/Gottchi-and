@@ -1,6 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { required } from "./config.js";
-let cached:ReturnType<typeof neon>|undefined;
+let cached:ReturnType<typeof neon<false,false>>|undefined;
 const sql = () => cached??=neon(required("DATABASE_URL"));
 export type Profile = {telegram_id:string; wallet:string|null; verified_wallet_at:string|null; awaiting_wallet:boolean; selected_chain:string; referred_by:string|null; claimed:boolean; referral_count:number; referral_earned:number; own_amount:number; testnet_earned:string; testnet_referrals:string; payout_status:string|null};
 export async function registerUser(id:number,ref:string|null=null) {
