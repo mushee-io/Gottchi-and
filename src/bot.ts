@@ -85,7 +85,7 @@ export function createBot(token:string) {
   if(!address){await ctx.reply("Invalid public EVM address. Try again or /home to cancel.");return;}
   if(p.claimed){await ctx.reply("Wallet locked after claim.");return;}
   const expiry=new Date(Date.now()+10*60_000).toISOString();
-  const message=challengeMessage(ctx.me.username,id(ctx),address,randomBytes(24).toString("hex"),expiry);
+  const message=challengeMessage(ctx.me.username??"Gottchi",id(ctx),address,randomBytes(24).toString("hex"),expiry);
   await db.putChallenge(id(ctx),address,message,expiry);
   await ctx.reply("Sign the exact text in the next message with your own wallet (personal_sign). Then send /proof followed by the signature. Expires in 10 minutes. Do not approve transactions.");
   await ctx.reply(message);
