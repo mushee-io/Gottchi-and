@@ -1,0 +1,22 @@
+{
+  "mode": "planning_only",
+  "approved": false,
+  "claimAmount": "100",
+  "referralAmount": "50",
+  "maxClaims": "1000",
+  "globalBudget": "150000",
+  "networks": {
+    "base": {
+      "maxClaims": null,
+      "treasury": null
+    },
+    "optimism": {
+      "maxClaims": null,
+      "treasury": null
+    },
+    "ink": {
+      "maxClaims": null,
+      "treasury": null
+    }
+  }
+}
