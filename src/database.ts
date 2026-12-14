@@ -20,24 +20,59 @@ export async function walletMode(id:number,mode:boolean) {
  await sql()`UPDATE users SET awaiting_wallet=${mode} WHERE telegram_id=${String(id)}::bigint`;
 }
 export async function setWallet(id:number,wallet:string):Promise<boolean> {
- try {
- const r=await sql()`UPDATE users SET wallet=${wallet},awaiting_wallet=false WHERE telegram_id=${String(id)}::bigint AND NOT EXISTS(SELECT 1 FROM claims WHERE telegram_id=${String(id)}::bigint) RETURNING telegram_id`;
- return r.length===1;
- }catch(e){if((e as {code?:string}).code==="23505")return false;throw e;}
+ const rows=await sql()`SELECT gottchi_wallet(${String(id)}::bigint,${wallet}) AS ok`;return rows[0].ok===true;
 }
 export async function setChain(id:number,chain:string) {
- await sql()`UPDATE users SET selected_chain=${chain} WHERE telegram_id=${String(id)}::bigint AND NOT EXISTS(SELECT 1 FROM claims WHERE telegram_id=${String(id)}::bigint)`;
+ const rows=await sql()`SELECT gottchi_chain(${String(id)}::bigint,${chain}) AS ok`;return rows[0].ok===true;
 }
-export async function createClaim(id:number,wallet:string,chain:string,amount:number,referralAmount:number) {
- const rows=await sql()`INSERT INTO claims(telegram_id,wallet,chain,amount,referrer_id,referral_amount)
- SELECT telegram_id,wallet,selected_chain,${amount},referred_by,CASE WHEN referred_by IS NULL THEN 0 ELSE ${referralAmount} END
- FROM users WHERE telegram_id=${String(id)}::bigint AND wallet=${wallet} AND selected_chain=${chain}
- ON CONFLICT DO NOTHING RETURNING telegram_id`;
- return rows.length===1;
+export async function createClaim(id:number,wallet:string,chain:string,revision:number):Promise<string> {
+ const rows=await sql()`SELECT gottchi_claim(${String(id)}::bigint,${wallet},${chain},${revision}) AS result`;return String(rows[0].result);
 }
 export async function history(id:number) {
  return sql()`SELECT chain,amount,status,created_at FROM claims WHERE telegram_id=${String(id)}::bigint`;
 }
+export type Task={slot:number;chat:string;url:string;name:string};
+export type Campaign={paused:boolean;revision:number;amount:number;referral_amount:number;max_claims:number;budget:string;tasks:Task[]};
+export async function campaign():Promise<Campaign>{
+ const r=await sql()`SELECT paused,revision,amount,referral_amount,max_claims,budget::text,tasks FROM campaign_control WHERE id=1`;
+ if(!r[0])throw Error("Campaign not initialised");return r[0] as Campaign;
+}
+export async function allowRequest(id:number):Promise<boolean>{
+ const r=await sql()`INSERT INTO rate_limits(telegram_id,minute,hits) VALUES(${String(id)}::bigint,date_trunc('minute',now()),1)
+ ON CONFLICT(telegram_id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN rate_limits.minute=excluded.minute THEN least(rate_limits.hits+1,31) ELSE 1 END RETURNING hits`;
+ return Number(r[0].hits)<=30;
+}
+export async function stats(){
+ const r=await sql()`SELECT (SELECT count(*) FROM users)::text AS users,(SELECT count(*) FROM users WHERE blocked)::text AS blocked,
+ (SELECT count(*) FROM claims)::text AS claims,(SELECT count(*) FROM claims WHERE referrer_id IS NOT NULL)::text AS referrals,
+ (SELECT coalesce(sum(amount::bigint+referral_amount),0) FROM claims)::text AS used,
+ (SELECT coalesce(sum(referral_amount::bigint/2),0) FROM claims)::text AS burned,
+ (SELECT count(*) FROM fraud_flags WHERE NOT reviewed)::text AS flags`;return r[0];
+}
+export async function pause(actor:number,paused:boolean){
+ const r=await sql()`WITH changed AS (UPDATE campaign_control SET paused=${paused},revision=revision+1 WHERE id=1 AND (${paused} OR jsonb_array_length(tasks)>0) RETURNING id)
+ INSERT INTO admin_audit(actor,action) SELECT ${String(actor)}::bigint,${paused?"pause":"resume"} FROM changed RETURNING id`;return r.length===1;
+}
+export async function updateCampaign(actor:number,p:{amount:number;referral:number;maxClaims:number;budget:number}){
+ await sql()`WITH changed AS (UPDATE campaign_control SET amount=${p.amount},referral_amount=${p.referral},max_claims=${p.maxClaims},budget=${p.budget},revision=revision+1,paused=true WHERE id=1 RETURNING id)
+ INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'campaign',${JSON.stringify(p)}::jsonb FROM changed`;
+}
+export async function updateTask(actor:number,slot:number,task:Task|null){
+ await sql()`WITH changed AS (UPDATE campaign_control SET tasks=(SELECT coalesce(jsonb_agg(t ORDER BY (t->>'slot')::integer),'[]'::jsonb) FROM
+ (SELECT value AS t FROM jsonb_array_elements(tasks) WHERE (value->>'slot')::integer<>${slot}
+ UNION ALL SELECT ${JSON.stringify(task)}::jsonb WHERE ${task!==null}) AS x),revision=revision+1,paused=true WHERE id=1 RETURNING id)
+ INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'task',${JSON.stringify({slot,task})}::jsonb FROM changed`;
+}
+export async function moderate(actor:number,id:number,blocked:boolean){
+ const r=await sql()`SELECT gottchi_moderate(${String(actor)}::bigint,${String(id)}::bigint,${blocked}) AS ok`;return r[0].ok===true;
+}
+export async function flags(){
+ return sql()`SELECT telegram_id::text,reason,hits FROM fraud_flags WHERE NOT reviewed ORDER BY updated_at DESC LIMIT 20`;
+}
+export async function review(actor:number,id:number){
+ const r=await sql()`WITH changed AS (UPDATE fraud_flags SET reviewed=true WHERE telegram_id=${String(id)}::bigint AND NOT reviewed RETURNING telegram_id)
+ INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}) FROM changed RETURNING id`;return r.length;
+}
 export async function checkDatabase() {
- await sql()`SELECT u.selected_chain,c.status FROM users u LEFT JOIN claims c ON c.telegram_id=u.telegram_id LIMIT 0`;
+ await sql()`SELECT u.blocked,c.status,x.paused FROM users u LEFT JOIN claims c ON c.telegram_id=u.telegram_id CROSS JOIN campaign_control x LIMIT 0`;
 }
