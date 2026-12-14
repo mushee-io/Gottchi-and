@@ -32,7 +32,7 @@ test("local contract lifecycle: pause, access, payout, burn, replay, rotation, a
  const {pub,owner,operator,user,referrer,outsider,wait,deploy}=await fixture(t);
  const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
  const token=await deploy(owner,T,[parseEther("1000")]);
- const distributor=await deploy(owner,D,[token,user.account.address,operator.account.address]);
+ const distributor=await deploy(owner,D,[token,owner.account.address,operator.account.address]);
  const read=(address,abi,functionName,args=[])=>pub.readContract({address,abi,functionName,args});
  const invoke=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
  const bal=a=>read(token,T.abi,"balanceOf",[a]);
@@ -81,7 +81,7 @@ test("token deployment is rejected on a mainnet chain ID",async t=>{
 for(const id of [84532,11155420,763373])test("local testnet chain "+id+" deploy and payout",async t=>{
  const {pub,owner,operator,user,referrer,wait,deploy}=await fixture(t,id);
  const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
- const token=await deploy(owner,T,[parseEther("150")]),distributor=await deploy(owner,D,[token,owner.account.address,operator.account.address]);
+ const token=await deploy(owner,T,[parseEther("150")]),distributor=await deploy(owner,D,[token,user.account.address,operator.account.address]);
  const call=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
  await call(owner,token,T.abi,"transfer",[distributor,parseEther("150")]);
  const network=({84532:"base",11155420:"optimism",763373:"ink"})[id];
