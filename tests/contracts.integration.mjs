@@ -43,6 +43,9 @@ test("local contract lifecycle: pause, access, payout, burn, replay, rotation, a
  await payout(operator,2,parseEther("50"),0n,0n,zeroAddress);
  assert.equal(await bal(user.account.address),parseEther("150"));assert.equal(await supply(),parseEther("975"));
  await assert.rejects(payout(operator,3,parseEther("290")));
+ const revertedHash=await operator.writeContract({address:distributor,abi:D.abi,functionName:"distribute",args:[key(3),user.account.address,parseEther("290"),referrer.account.address,parseEther("25"),parseEther("25")],gas:400000n});
+ const reverted=await pub.waitForTransactionReceipt({hash:revertedHash,pollingInterval:50});
+ assert.equal(reverted.status,"reverted");
  assert.equal(await read(distributor,D.abi,"processed",[key(3)]),false);assert.equal(await bal(user.account.address),parseEther("150"));assert.equal(await bal(distributor),parseEther("300"));assert.equal(await supply(),parseEther("975"));
  await assert.rejects(invoke(outsider,distributor,D.abi,"setOperator",[outsider.account.address]));
  await invoke(owner,distributor,D.abi,"setOperator",[outsider.account.address]);await assert.rejects(payout(operator,3));
