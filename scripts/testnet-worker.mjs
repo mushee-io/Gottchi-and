@@ -31,11 +31,9 @@ async function main(){
   await sql`UPDATE testnet_payouts SET status=${paid?"confirmed":"review"},error_code=${paid?null:"receipt_mismatch"},updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND tx_hash=${job.tx_hash} AND status IN ('processing','broadcast','review')`;
   console.log(paid?"Confirmed":"Manual review required");return;
  }
- const rows=await sql`SELECT * FROM gottchi_take_payout(${network})`;job=rows[0];if(!job){console.log("No eligible payout");return;}
  const lease=randomUUID();
+ const rows=await sql`SELECT * FROM gottchi_lease_payout(${network},${address.toLowerCase()},${lease}::uuid)`;job=rows[0];if(!job){console.log("No eligible payout");return;}
  try{
-  const bound=await sql`UPDATE testnet_payouts SET distributor_address=${address.toLowerCase()},recovery_version=1,worker_lease=${lease}::uuid,updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing' AND worker_lease IS NULL AND (distributor_address IS NULL OR distributor_address=${address.toLowerCase()}) RETURNING payout_id`;
-  if(!bound.length)throw Error("Distributor mismatch");
   const key=payoutKey(job.payout_id),values=allocation(Number(job.amount),Number(job.referral_amount));
   if(await client.readContract({address,abi,functionName:"processed",args:[key]}))throw Error("Already processed");
   await client.simulateContract({account,address,abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
@@ -43,9 +41,8 @@ async function main(){
   const request=await wallet.prepareTransactionRequest({account,to:address,data,chain});
   const raw=await account.signTransaction(request);
   const hash=keccak256(raw);
-  const saved=await sql`UPDATE testnet_payouts p SET status='broadcast',tx_hash=${hash},updated_at=now()
-  FROM campaign_control c,testnet_control t,users u WHERE p.payout_id=${job.payout_id}::uuid AND p.worker_lease=${lease}::uuid AND p.status='processing' AND p.tx_hash IS NULL AND c.id=1 AND t.id=1 AND NOT c.paused AND t.enabled AND u.telegram_id=p.telegram_id AND NOT u.blocked AND (p.referrer_id IS NULL OR EXISTS(SELECT 1 FROM users r WHERE r.telegram_id=p.referrer_id AND NOT r.blocked)) RETURNING p.payout_id`;
-  if(!saved.length)throw Error("Payout paused or lease revoked");
+  const saved=await sql`SELECT gottchi_prepare_payout(${job.payout_id}::uuid,${lease}::uuid,${hash}) AS ok`;
+  if(saved[0]?.ok!==true)throw Error("Payout paused or lease revoked");
   // The hash is durable before network transmission. Never send if persistence failed.
   const sent=await client.sendRawTransaction({serializedTransaction:raw});
   if(sent.toLowerCase()!==hash.toLowerCase())throw Error("Unexpected transaction hash");
