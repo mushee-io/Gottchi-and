@@ -8,6 +8,7 @@ import {mnemonicToAccount} from "viem/accounts";
 import {createPublicClient,createWalletClient,http,defineChain,parseEther,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
 import {compile} from "../scripts/compile-contracts.mjs";
 import {inspect,parsePlan} from "../scripts/testnet-deployment-plan.mjs";
+import {verifyEvidence} from "../scripts/testnet-evidence.mjs";
 const artifacts=compile();
 const chain=id=>defineChain({id,name:"Local EVM",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:["http://127.0.0.1:8545"]}},testnet:true});
 async function fixture(t,id=31337){
@@ -81,12 +82,20 @@ test("token deployment is rejected on a mainnet chain ID",async t=>{
 for(const id of [84532,11155420,763373])test("local testnet chain "+id+" deploy and payout",async t=>{
  const {pub,owner,operator,user,referrer,wait,deploy}=await fixture(t,id);
  const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
- const token=await deploy(owner,T,[parseEther("150")]),distributor=await deploy(owner,D,[token,user.account.address,operator.account.address]);
+ const tokenReceipt=await wait(await owner.deployContract({abi:T.abi,bytecode:T.bytecode,args:[parseEther("150")]}));
+ const token=tokenReceipt.contractAddress;assert.ok(token);
+ const distributorReceipt=await wait(await owner.deployContract({abi:D.abi,bytecode:D.bytecode,args:[token,user.account.address,operator.account.address]}));
+ const distributor=distributorReceipt.contractAddress;assert.ok(distributor);
  const call=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
- await call(owner,token,T.abi,"transfer",[distributor,parseEther("150")]);
+ const fundingReceipt=await call(owner,token,T.abi,"transfer",[distributor,parseEther("150")]);
+ await pub.request({method:"evm_mine",params:[]});
  const network=({84532:"base",11155420:"optimism",763373:"ink"})[id];
  const config=parsePlan(network,{chainId:id,paused:true,deployer:owner.account.address,admin:user.account.address,operator:operator.account.address,supply:"150",token,distributor},"verify");
  const result=await inspect(pub,config,artifacts,"verify");assert.equal(result.verified,true);assert.equal(result.paused,true);
+ const evidence=await verifyEvidence(pub,network,{chainId:id,paused:true,deployer:owner.account.address,admin:user.account.address,operator:operator.account.address,supply:"150",token,distributor,sourceCommit:"a".repeat(40),transactions:{tokenCreation:tokenReceipt.transactionHash,distributorCreation:distributorReceipt.transactionHash,treasuryFunding:fundingReceipt.transactionHash}},artifacts);
+ assert.equal(evidence.approval,false);assert.equal(evidence.records.length,3);assert.equal(evidence.state.paused,true);
+ const gas=evidence.records.map(x=>BigInt(x.gasUsed));assert.ok(gas.every(x=>x>0n));
+ console.log(JSON.stringify({mode:"isolated_local_rehearsal",network,chainId:id,tokenCreationGas:String(gas[0]),distributorCreationGas:String(gas[1]),treasuryFundingGas:String(gas[2]),totalExecutionGas:String(gas.reduce((a,b)=>a+b,0n)),publicTransactions:0,approval:false}));
  await call(user,distributor,D.abi,"unpause");
  const key="0x"+"1".padStart(64,"0");
  await call(operator,distributor,D.abi,"distribute",[key,user.account.address,parseEther("100"),referrer.account.address,parseEther("25"),parseEther("25")]);
