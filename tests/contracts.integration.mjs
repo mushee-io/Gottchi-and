@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import path from "node:path";
 import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 import {mnemonicToAccount} from "viem/accounts";
@@ -11,11 +12,14 @@ const chain=id=>defineChain({id,name:"Local EVM",nativeCurrency:{name:"Ether",sy
 async function fixture(t,id=31337){
  const port=id===1?18546:18545;
  const mnemonic="test test test test test test test test test test test junk";
- const child=spawn("anvil",["--host","127.0.0.1","--port",String(port),"--chain-id",String(id),"--mnemonic",mnemonic,"--silent"],{stdio:"ignore"});
- let spawnError;child.on("error",e=>{spawnError=e;});
+ const platform=process.platform==="win32"?"win32":process.platform;
+ const arch=process.arch==="x64"?"amd64":process.arch;
+ const executable=path.join(process.cwd(),"node_modules","@foundry-rs","anvil-"+platform+"-"+arch,"bin",platform==="win32"?"anvil.exe":"anvil");
+ const child=spawn(executable,["--host","127.0.0.1","--port",String(port),"--chain-id",String(id),"--mnemonic",mnemonic],{stdio:["ignore","ignore","pipe"]});
+ let spawnError,stderr="";child.on("error",e=>{spawnError=e;});child.stderr.on("data",d=>{stderr=(stderr+d.toString()).slice(-1000);});
  t.after(async()=>{if(child.exitCode===null&&child.pid){child.kill();await once(child,"exit");}});
  const transport=http("http://127.0.0.1:"+port,{retryCount:0,timeout:1000}),network=chain(id),pub=createPublicClient({chain:network,transport});
- let ready=false;for(let i=0;i<80;i++){if(spawnError||child.exitCode!==null)throw Error("Anvil could not start");try{ready=await pub.getChainId()===id;if(ready)break;}catch{}await delay(100);}
+ let ready=false;for(let i=0;i<80;i++){if(spawnError||child.exitCode!==null)throw Error("Anvil could not start: "+(spawnError?.message??stderr??child.exitCode));try{ready=await pub.getChainId()===id;if(ready)break;}catch{}await delay(100);}
  if(!ready)throw Error("Local Anvil unavailable");
  const wallets=Array.from({length:5},(_,addressIndex)=>createWalletClient({account:mnemonicToAccount(mnemonic,{addressIndex}),chain:network,transport}));
  const [owner,operator,user,referrer,outsider]=wallets;
