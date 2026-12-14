@@ -19,7 +19,7 @@ test("staging audit requires locked controls and nonprivileged role",()=>{
  assert.ok(assess(row,{...env,CONFIRM_WEBHOOK_REGISTRATION:"testnet"}).includes("UNEXPECTED_ACTIVATION_CONFIRMATION"));
 });
 test("homepage uses real health response and never claims success on errors",async()=>{
- const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+ const html=readFileSync(new URL("../status.html",import.meta.url),"utf8");
  const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
  assert.ok(script);assert.match(html,/data:image\/webp;base64,/);
  for(const variant of ["ok","unavailable","unexpected","network_error"]){
