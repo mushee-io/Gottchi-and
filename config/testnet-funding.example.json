@@ -1,0 +1,54 @@
+{
+  "mode": "planning_only",
+  "approved": false,
+  "networks": {
+    "base": {
+      "chainId": 84532,
+      "deployer": null,
+      "admin": null,
+      "operator": null,
+      "deploymentGasUnits": "1239978",
+      "maxFeePerGasWei": null,
+      "l1DataFeesWei": null,
+      "operatorFeesWei": null,
+      "contingencyBps": null,
+      "adminReserveWei": null,
+      "workerReserveWei": null,
+      "deployerBalanceWei": null,
+      "adminBalanceWei": null,
+      "operatorBalanceWei": null
+    },
+    "optimism": {
+      "chainId": 11155420,
+      "deployer": null,
+      "admin": null,
+      "operator": null,
+      "deploymentGasUnits": "1239998",
+      "maxFeePerGasWei": null,
+      "l1DataFeesWei": null,
+      "operatorFeesWei": null,
+      "contingencyBps": null,
+      "adminReserveWei": null,
+      "workerReserveWei": null,
+      "deployerBalanceWei": null,
+      "adminBalanceWei": null,
+      "operatorBalanceWei": null
+    },
+    "ink": {
+      "chainId": 763373,
+      "deployer": null,
+      "admin": null,
+      "operator": null,
+      "deploymentGasUnits": "1240018",
+      "maxFeePerGasWei": null,
+      "l1DataFeesWei": null,
+      "operatorFeesWei": null,
+      "contingencyBps": null,
+      "adminReserveWei": null,
+      "workerReserveWei": null,
+      "deployerBalanceWei": null,
+      "adminBalanceWei": null,
+      "operatorBalanceWei": null
+    }
+  }
+}
