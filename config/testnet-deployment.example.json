@@ -1,0 +1,32 @@
+{
+  "base": {
+    "chainId": 84532,
+    "paused": true,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null
+  },
+  "optimism": {
+    "chainId": 11155420,
+    "paused": true,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null
+  },
+  "ink": {
+    "chainId": 763373,
+    "paused": true,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null
+  }
+}
