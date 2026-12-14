@@ -3,3 +3,5 @@ test("admin exact allowlist",()=>{assert.equal(isAdmin(123,"123,456"),true);asse
 test("campaign limits",()=>{assert.deepEqual(parseCampaign("100 50 1000 150000"),{amount:100,referral:50,maxClaims:1000,budget:150000});for(const x of ["100 51 1000 150000","0 50 1000 150000","100 50 1000 99","100 50 -1 150000","1e2 50 1000 150000"])assert.equal(parseCampaign(x),null);});
 test("task safety",()=>{assert.equal(parseTask("1 @community https://t.me/community Community")?.slot,1);assert.equal(parseTask("11 @community https://t.me/community Community"),null);assert.equal(parseTask("1 @community https://evil.example Community"),null);});
 test("user ID safety",()=>{assert.equal(parseUserId("123"),123);assert.equal(parseUserId("-123"),null);assert.equal(parseUserId("9007199254740992"),null);});
+
+test("unsafe numeric chat IDs rejected",()=>assert.equal(parseTask("1 -1009999999999999 https://t.me/community Community"),null));

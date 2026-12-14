@@ -49,8 +49,8 @@ export async function stats(){
  (SELECT coalesce(sum(referral_amount::bigint/2),0) FROM claims)::text AS burned,
  (SELECT count(*) FROM fraud_flags WHERE NOT reviewed)::text AS flags`;return r[0];
 }
-export async function pause(actor:number,paused:boolean){
- const r=await sql()`WITH changed AS (UPDATE campaign_control SET paused=${paused},revision=revision+1 WHERE id=1 AND (${paused} OR jsonb_array_length(tasks)>0) RETURNING id)
+export async function pause(actor:number,paused:boolean,expectedRevision:number|null=null){
+ const r=await sql()`WITH changed AS (UPDATE campaign_control SET paused=${paused},revision=revision+1 WHERE id=1 AND (${paused} OR (jsonb_array_length(tasks)>0 AND revision=${expectedRevision}::integer)) RETURNING id)
  INSERT INTO admin_audit(actor,action) SELECT ${String(actor)}::bigint,${paused?"pause":"resume"} FROM changed RETURNING id`;return r.length===1;
 }
 export async function updateCampaign(actor:number,p:{amount:number;referral:number;maxClaims:number;budget:number}){
@@ -71,7 +71,7 @@ export async function flags(){
 }
 export async function review(actor:number,id:number){
  const r=await sql()`WITH changed AS (UPDATE fraud_flags SET reviewed=true WHERE telegram_id=${String(id)}::bigint AND NOT reviewed RETURNING telegram_id)
- INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}) FROM changed RETURNING id`;return r.length;
+ INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}::text) FROM changed RETURNING id`;return r.length;
 }
 export async function checkDatabase() {
  await sql()`SELECT u.blocked,c.status,x.paused FROM users u LEFT JOIN claims c ON c.telegram_id=u.telegram_id CROSS JOIN campaign_control x LIMIT 0`;

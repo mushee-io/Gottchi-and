@@ -16,15 +16,15 @@ export function installAdmin(bot:Bot){
  bot.command("removetask",ctx=>guard(ctx,async()=>{const slot=Number(ctx.match);if(!/^(?:[1-9]|10)$/.test(ctx.match.trim())){await ctx.reply("Usage: /removetask 1");return;}await db.updateTask(actor(ctx),slot,null);await ctx.reply("Task removed. Campaign paused.");}));
  for(const cmd of ["block","unblock"]){bot.command(cmd,ctx=>guard(ctx,async()=>{const id=parseUserId(ctx.match);if(!id||isAdmin(id,process.env.ADMIN_TELEGRAM_IDS)){await ctx.reply("Invalid or protected user ID.");return;}await ctx.reply(await db.moderate(actor(ctx),id,cmd==="block")?"User status updated. Existing demo claims are not reversed.":"User not found.");}));}
  bot.command("review",ctx=>guard(ctx,async()=>{const id=parseUserId(ctx.match);if(!id){await ctx.reply("Usage: /review user_id");return;}await ctx.reply("Flags reviewed: "+await db.review(actor(ctx),id));}));
- bot.callbackQuery(/^admin:(refresh|pause|flags|confirm|resume)$/,async ctx=>{
+ bot.callbackQuery(/^admin:(refresh|pause|flags|confirm|resume:(?:[1-9]\d{0,9}))$/,async ctx=>{
  if(!allowed(ctx)){await ctx.answerCallbackQuery({text:"Not authorised.",show_alert:true});return;}
  await ctx.answerCallbackQuery();
  switch(ctx.match[1]){
  case "refresh":await panel(ctx);break;
  case "flags":await showFlags(ctx);break;
  case "pause":await db.pause(actor(ctx),true);await ctx.reply("All new demo claims paused.");break;
- case "confirm":await ctx.reply("Resume demo claims? Verify task membership configuration and limits first.",{reply_markup:new InlineKeyboard().text("Confirm resume","admin:resume").text("Cancel","admin:refresh")});break;
- case "resume":await ctx.reply(await db.pause(actor(ctx),false)?"Demo claims enabled.":"Cannot resume without required tasks.");break;
+ case "confirm":{const c=await db.campaign();await ctx.reply("Resume demo claims? Verify task membership configuration and limits first.",{reply_markup:new InlineKeyboard().text("Confirm resume","admin:resume:"+c.revision).text("Cancel","admin:refresh")});break;}
+ default:if(ctx.match[1].startsWith("resume:")){await ctx.reply(await db.pause(actor(ctx),false,Number(ctx.match[1].slice(7)))?"Demo claims enabled.":"Confirmation expired or no tasks configured. Open /admin again.");}break;
  }
  });
 }
