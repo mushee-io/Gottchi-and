@@ -10,6 +10,15 @@ jobs:
   validation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: gottchi
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: gottchi_ci
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -22,3 +31,7 @@ jobs:
       - run: npm test
       - run: npm run contracts:compile
       - run: npm run contracts:test
+      - run: npm run db:test:ci
+        env:
+          CI_DATABASE_URL: postgresql://gottchi:ci-only-not-a-secret@127.0.0.1:5432/gottchi_ci
+      - run: npm run audit:runtime

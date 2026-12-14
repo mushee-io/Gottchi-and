@@ -21,3 +21,6 @@ See [V0.6 guide](docs/V0.6-finalisation.md). No payout or notification services 
 
 ## V0.7 — Sponsorship infrastructure
 See [V0.7 guide](docs/V0.7-sponsors.md). Sponsored discovery defaults off; revenue ledger is manual and does not collect money.
+
+## V0.8 — security and deployment preparation
+See [V0.8 security guide](docs/V0.8-security.md). All live services remain disabled.

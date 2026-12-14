@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { required } from "./config.js";
-const sql = () => neon(required("DATABASE_URL"));
+let cached:ReturnType<typeof neon>|undefined;
+const sql = () => cached??=neon(required("DATABASE_URL"));
 export type Profile = {telegram_id:string; wallet:string|null; verified_wallet_at:string|null; awaiting_wallet:boolean; selected_chain:string; referred_by:string|null; claimed:boolean; referral_count:number; referral_earned:number; own_amount:number; testnet_earned:string; testnet_referrals:string; payout_status:string|null};
 export async function registerUser(id:number,ref:string|null=null) {
  if (!Number.isSafeInteger(id)||id<=0) throw Error("Invalid Telegram ID");
@@ -22,14 +23,8 @@ export async function profile(id:number):Promise<Profile> {
 export async function walletMode(id:number,mode:boolean) {
  await sql()`UPDATE users SET awaiting_wallet=${mode} WHERE telegram_id=${String(id)}::bigint`;
 }
-export async function setWallet(id:number,wallet:string):Promise<boolean> {
- const rows=await sql()`SELECT gottchi_wallet(${String(id)}::bigint,${wallet}) AS ok`;return rows[0].ok===true;
-}
 export async function setChain(id:number,chain:string) {
  const rows=await sql()`SELECT gottchi_chain(${String(id)}::bigint,${chain}) AS ok`;return rows[0].ok===true;
-}
-export async function createClaim(id:number,wallet:string,chain:string,revision:number):Promise<string> {
- const rows=await sql()`SELECT gottchi_claim(${String(id)}::bigint,${wallet},${chain},${revision}) AS result`;return String(rows[0].result);
 }
 export async function history(id:number) {
  return sql()`SELECT chain,amount,status,created_at FROM claims WHERE telegram_id=${String(id)}::bigint`;
@@ -84,7 +79,7 @@ export async function review(actor:number,id:number){
  INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}::text) FROM changed RETURNING id`;return r.length;
 }
 export async function checkDatabase() {
- await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LIMIT 0`;
+ await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LEFT JOIN telegram_updates tu ON false LIMIT 0`;
 }
 
 export async function putChallenge(id:number,wallet:string,message:string,expiry:string){
@@ -107,3 +102,14 @@ export async function testnetHistory(id:number){
 
 export async function cancelChallenge(id:number){await sql()`DELETE FROM wallet_challenges WHERE telegram_id=${String(id)}::bigint`;}
 export async function networkStats(){return sql()`SELECT chain,status,count(*)::text AS total FROM testnet_payouts GROUP BY chain,status ORDER BY chain,status`;}
+
+export async function beginUpdate(bot:string,id:number){
+ const r=await sql()`INSERT INTO telegram_updates(bot_id,update_id) VALUES(${bot}::bigint,${String(id)}::bigint) ON CONFLICT DO NOTHING RETURNING update_id`;
+ if(r.length)return "new";
+ const s=await sql()`SELECT status FROM telegram_updates WHERE bot_id=${bot}::bigint AND update_id=${String(id)}::bigint`;return String(s[0]?.status??"review");
+}
+export async function finishUpdate(bot:string,id:number,status:"done"|"review"){
+ await sql()`UPDATE telegram_updates SET status=${status},updated_at=now() WHERE bot_id=${bot}::bigint AND update_id=${String(id)}::bigint AND status='processing'`;
+}
+export async function recoveryJobs(){return sql()`SELECT payout_id::text,chain,status,tx_hash,error_code FROM testnet_payouts WHERE status IN ('review','processing','broadcast') ORDER BY updated_at LIMIT 10`;}
+export async function requeueUnsigned(actor:number,id:string){const r=await sql()`SELECT gottchi_requeue_unsigned(${String(actor)}::bigint,${id}::uuid) AS ok`;return r[0].ok===true;}

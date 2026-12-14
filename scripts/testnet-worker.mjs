@@ -1,5 +1,6 @@
+import {randomUUID} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
-import {createPublicClient,createWalletClient,http,defineChain,parseAbi,getAddress,zeroAddress,decodeEventLog} from "viem";
+import {createPublicClient,createWalletClient,http,defineChain,parseAbi,getAddress,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
 import {privateKeyToAccount} from "viem/accounts";
 import {testnetId,payoutKey,allocation} from "../src/testnet-rules.mjs";
 const need=k=>{const v=process.env[k];if(!v)throw Error("Missing "+k);return v;};
@@ -31,19 +32,26 @@ async function main(){
   console.log(paid?"Confirmed":"Manual review required");return;
  }
  const rows=await sql`SELECT * FROM gottchi_take_payout(${network})`;job=rows[0];if(!job){console.log("No eligible payout");return;}
+ const lease=randomUUID();
  try{
-  const bound=await sql`UPDATE testnet_payouts SET distributor_address=${address.toLowerCase()} WHERE payout_id=${job.payout_id}::uuid AND status='processing' AND (distributor_address IS NULL OR distributor_address=${address.toLowerCase()}) RETURNING payout_id`;
+  const bound=await sql`UPDATE testnet_payouts SET distributor_address=${address.toLowerCase()},recovery_version=1,worker_lease=${lease}::uuid,updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing' AND worker_lease IS NULL AND (distributor_address IS NULL OR distributor_address=${address.toLowerCase()}) RETURNING payout_id`;
   if(!bound.length)throw Error("Distributor mismatch");
   const key=payoutKey(job.payout_id),values=allocation(Number(job.amount),Number(job.referral_amount));
   if(await client.readContract({address,abi,functionName:"processed",args:[key]}))throw Error("Already processed");
-  const {request}=await client.simulateContract({account,address,abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
-  const gate=await sql`SELECT 1 FROM campaign_control c CROSS JOIN testnet_control t JOIN testnet_payouts p ON p.payout_id=${job.payout_id}::uuid JOIN users u ON u.telegram_id=p.telegram_id LEFT JOIN users r ON r.telegram_id=p.referrer_id WHERE c.id=1 AND t.id=1 AND NOT c.paused AND t.enabled AND NOT u.blocked AND (p.referrer_id IS NULL OR NOT r.blocked) AND p.status='processing'`;
-  if(!gate.length)throw Error("Payout paused");
-  const hash=await wallet.writeContract(request);
-  await sql`UPDATE testnet_payouts SET status='broadcast',tx_hash=${hash},updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing'`;
+  await client.simulateContract({account,address,abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
+  const data=encodeFunctionData({abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
+  const request=await wallet.prepareTransactionRequest({account,to:address,data,chain});
+  const raw=await account.signTransaction(request);
+  const hash=keccak256(raw);
+  const saved=await sql`UPDATE testnet_payouts p SET status='broadcast',tx_hash=${hash},updated_at=now()
+  FROM campaign_control c,testnet_control t,users u WHERE p.payout_id=${job.payout_id}::uuid AND p.worker_lease=${lease}::uuid AND p.status='processing' AND p.tx_hash IS NULL AND c.id=1 AND t.id=1 AND NOT c.paused AND t.enabled AND u.telegram_id=p.telegram_id AND NOT u.blocked AND (p.referrer_id IS NULL OR EXISTS(SELECT 1 FROM users r WHERE r.telegram_id=p.referrer_id AND NOT r.blocked)) RETURNING p.payout_id`;
+  if(!saved.length)throw Error("Payout paused or lease revoked");
+  // The hash is durable before network transmission. Never send if persistence failed.
+  const sent=await client.sendRawTransaction({serializedTransaction:raw});
+  if(sent.toLowerCase()!==hash.toLowerCase())throw Error("Unexpected transaction hash");
   console.log("Broadcast recorded; run worker again to confirm.");
  }catch{
-  await sql`UPDATE testnet_payouts SET status='review',error_code='manual_reconciliation_required',updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing'`;
+  await sql`UPDATE testnet_payouts SET status='review',error_code='manual_reconciliation_required',updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND worker_lease=${lease}::uuid AND status IN ('processing','broadcast')`;
   console.log("Manual reconciliation required; no automatic retry.");
  }
 }

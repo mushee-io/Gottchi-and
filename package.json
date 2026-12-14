@@ -1,6 +1,6 @@
 {
   "name": "gottchi-and",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,9 @@
     "contracts:test": "node --test tests/contracts.integration.mjs",
     "testnet:deploy": "node scripts/deploy-testnet.mjs",
     "testnet:supervisor": "node scripts/testnet-supervisor.mjs",
-    "testnet:notify": "node scripts/notify.mjs"
+    "testnet:notify": "node scripts/notify.mjs",
+    "db:test:ci": "node --test tests/database.integration.mjs",
+    "audit:runtime": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
@@ -29,6 +31,7 @@
     "tsx": "^4.19.3",
     "@openzeppelin/contracts": "5.4.0",
     "solc": "0.8.24",
-    "ganache": "7.9.2"
+    "ganache": "7.9.2",
+    "pg": "8.16.3"
   }
 }
