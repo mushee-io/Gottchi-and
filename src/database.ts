@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { required } from "./config.js";
 const sql = () => neon(required("DATABASE_URL"));
-export type Profile = {telegram_id:string; wallet:string|null; verified_wallet_at:string|null; awaiting_wallet:boolean; selected_chain:string; referred_by:string|null; claimed:boolean; referral_count:number; referral_earned:number; own_amount:number};
+export type Profile = {telegram_id:string; wallet:string|null; verified_wallet_at:string|null; awaiting_wallet:boolean; selected_chain:string; referred_by:string|null; claimed:boolean; referral_count:number; referral_earned:number; own_amount:number; testnet_earned:string; testnet_referrals:string; payout_status:string|null};
 export async function registerUser(id:number,ref:string|null=null) {
  if (!Number.isSafeInteger(id)||id<=0) throw Error("Invalid Telegram ID");
  await sql()`INSERT INTO users(telegram_id,referred_by) VALUES (${String(id)}::bigint,(SELECT telegram_id FROM users WHERE telegram_id=${ref}::bigint AND telegram_id<>${String(id)}::bigint)) ON CONFLICT DO NOTHING`;
@@ -12,6 +12,9 @@ export async function profile(id:number):Promise<Profile> {
  (SELECT count(*)::int FROM claims c WHERE c.referrer_id=u.telegram_id) AS referral_count,
  (SELECT coalesce(sum(c.referral_amount/2),0)::int FROM claims c WHERE c.referrer_id=u.telegram_id) AS referral_earned,
  (SELECT coalesce(max(c.amount),0)::int FROM claims c WHERE c.telegram_id=u.telegram_id) AS own_amount
+ ,(SELECT coalesce(sum(CASE WHEN p.telegram_id=u.telegram_id THEN p.amount ELSE 0 END+CASE WHEN p.referrer_id=u.telegram_id THEN p.referral_amount/2 ELSE 0 END),0)::text FROM testnet_payouts p WHERE p.status='confirmed' AND (p.telegram_id=u.telegram_id OR p.referrer_id=u.telegram_id)) AS testnet_earned,
+ (SELECT count(*)::text FROM testnet_payouts p WHERE p.referrer_id=u.telegram_id AND p.status='confirmed') AS testnet_referrals,
+ (SELECT status FROM testnet_payouts p WHERE p.telegram_id=u.telegram_id) AS payout_status
  FROM users u WHERE u.telegram_id=${String(id)}::bigint`;
  if(!rows[0])throw Error("Profile not found");
  return rows[0] as Profile;
@@ -47,7 +50,14 @@ export async function stats(){
  (SELECT count(*) FROM claims)::text AS claims,(SELECT count(*) FROM claims WHERE referrer_id IS NOT NULL)::text AS referrals,
  (SELECT coalesce(sum(amount::bigint+referral_amount),0) FROM claims)::text AS used,
  (SELECT coalesce(sum(referral_amount::bigint/2),0) FROM claims)::text AS burned,
- (SELECT count(*) FROM fraud_flags WHERE NOT reviewed)::text AS flags`;return r[0];
+ (SELECT count(*) FROM fraud_flags WHERE NOT reviewed)::text AS flags,
+ (SELECT count(*) FROM testnet_payouts)::text AS testnet_claims,
+ (SELECT count(*) FROM testnet_payouts WHERE status='confirmed')::text AS confirmed,
+ (SELECT count(*) FROM testnet_payouts WHERE status IN ('queued','processing','broadcast'))::text AS pending,
+ (SELECT count(*) FROM testnet_payouts WHERE status='review')::text AS review_count,
+ (SELECT coalesce(sum(amount::bigint+referral_amount),0) FROM testnet_payouts)::text AS reserved,
+ (SELECT coalesce(sum(referral_amount::bigint/2),0) FROM testnet_payouts WHERE status='confirmed')::text AS confirmed_burns,
+ (SELECT enabled FROM testnet_control WHERE id=1) AS testnet_enabled`;return r[0];
 }
 export async function pause(actor:number,paused:boolean,expectedRevision:number|null=null){
  const r=await sql()`WITH changed AS (UPDATE campaign_control SET paused=${paused},revision=revision+1 WHERE id=1 AND (${paused} OR (jsonb_array_length(tasks)>0 AND revision=${expectedRevision}::integer)) RETURNING id)
@@ -74,7 +84,7 @@ export async function review(actor:number,id:number){
  INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}::text) FROM changed RETURNING id`;return r.length;
 }
 export async function checkDatabase() {
- await sql()`SELECT u.blocked,c.status,x.paused FROM users u LEFT JOIN claims c ON c.telegram_id=u.telegram_id CROSS JOIN campaign_control x LIMIT 0`;
+ await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id LIMIT 0`;
 }
 
 export async function putChallenge(id:number,wallet:string,message:string,expiry:string){
@@ -94,3 +104,6 @@ export async function queueTestnet(id:number,wallet:string,chain:string,revision
 export async function testnetHistory(id:number){
  return sql()`SELECT chain,amount,status,tx_hash FROM testnet_payouts WHERE telegram_id=${String(id)}::bigint`;
 }
+
+export async function cancelChallenge(id:number){await sql()`DELETE FROM wallet_challenges WHERE telegram_id=${String(id)}::bigint`;}
+export async function networkStats(){return sql()`SELECT chain,status,count(*)::text AS total FROM testnet_payouts GROUP BY chain,status ORDER BY chain,status`;}

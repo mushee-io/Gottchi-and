@@ -1,6 +1,6 @@
 {
   "name": "gottchi-and",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,9 @@
     "testnet:worker": "node scripts/testnet-worker.mjs",
     "contracts:compile": "node scripts/compile-contracts.mjs",
     "contracts:test": "node --test tests/contracts.integration.mjs",
-    "testnet:deploy": "node scripts/deploy-testnet.mjs"
+    "testnet:deploy": "node scripts/deploy-testnet.mjs",
+    "testnet:supervisor": "node scripts/testnet-supervisor.mjs",
+    "testnet:notify": "node scripts/notify.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",

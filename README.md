@@ -15,3 +15,6 @@ Apply db/004_testnet.sql. Testnet queue is disabled by default, campaign remains
 
 ## V0.5 — contract validation
 See [V0.5 testnet guide](docs/V0.5-testnet.md). Contract deployment starts paused. No testnet transfers are enabled by this update.
+
+## V0.6 — Bot finalisation
+See [V0.6 guide](docs/V0.6-finalisation.md). No payout or notification services enabled by default.

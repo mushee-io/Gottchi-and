@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gottchi | Wallet proof</title><style>body{font:16px system-ui;background:#080808;color:#fff;max-width:580px;margin:40px auto;padding:20px}textarea,button,input{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border:1px solid #666;border-radius:8px;background:#191919;color:white}button{background:white;color:black;font-weight:600;cursor:pointer}textarea{min-height:200px}#output{min-height:80px}small{color:#bbb}</style><h1>gottchi.</h1><p>Wallet ownership proof — testnet only.</p><p>Paste the exact challenge from your Gottchi Telegram conversation. This page signs a message only. It never requests a transaction, approval, private key or seed phrase.</p><label for="challenge">Challenge</label><textarea id="challenge" spellcheck="false"></textarea><button id="sign">Connect wallet and sign message</button><p id="status" role="status"></p><label for="output">Copy this command back to Telegram</label><textarea readonly id="output"></textarea><button id="copy">Copy proof</button><small>Open in an ordinary browser with a compatible EVM wallet extension or wallet browser. Nothing is submitted to Gottchi from this page. No embedded Telegram Mini App.</small><script>
+const q=id=>document.getElementById(id);
+q("sign").onclick=async()=>{q("output").value="";q("status").textContent="";try{
+const message=q("challenge").value;
+const lines=message.split("\n");
+if(lines.length!==7||lines[0]!=="Gottchi testnet wallet verification"||!/^Bot: @[A-Za-z0-9_]{3,64}$/.test(lines[1])||!/^Telegram ID: [1-9]\d{0,15}$/.test(lines[2])||!/^Wallet: 0x[0-9a-f]{40}$/.test(lines[3])||!/^Nonce: [0-9a-f]{48}$/.test(lines[4])||!/^Expires: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(lines[5])||lines[6]!=="Sign only to prove wallet ownership. No transaction or token approval.")throw Error("Invalid Gottchi challenge.");
+const expiry=Date.parse(lines[5].slice(9));if(!Number.isFinite(expiry)||expiry<=Date.now()||expiry>Date.now()+11*60000)throw Error("Challenge expired or invalid.");
+if(!window.ethereum?.request)throw Error("Open this page in your wallet browser or install a compatible wallet.");
+const accounts=await window.ethereum.request({method:"eth_requestAccounts"});const address=String(accounts[0]).toLowerCase();
+if(address!==lines[3].slice(8))throw Error("Selected wallet does not match the challenge.");
+const bytes=new TextEncoder().encode(message);const hex="0x"+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+const signature=await window.ethereum.request({method:"personal_sign",params:[hex,address]});
+if(!/^0x[0-9a-fA-F]{130}$/.test(String(signature)))throw Error("Unsupported signature.");
+q("output").value="/proof "+signature;q("status").textContent="Signed. Copy the proof back into your private Gottchi chat.";
+}catch(e){q("status").textContent=e instanceof Error?e.message:"Wallet request failed.";}};
+q("copy").onclick=async()=>{if(!q("output").value)return;try{await navigator.clipboard.writeText(q("output").value);q("status").textContent="Copied.";}catch{q("output").select();q("status").textContent="Copy the selected text manually.";}};
+</script></html>

@@ -1,12 +1,14 @@
-import { Bot, InlineKeyboard, type Context } from "grammy";
+import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import * as db from "./database.js";
+import {readFile} from "node:fs/promises";
+import {networkName,payoutText,signerUrl} from "./presentation.mjs";
 import {randomBytes,randomUUID} from "node:crypto";
 import {verifyMessage} from "viem";
 import {challengeMessage,testnetId} from "./testnet-rules.mjs";
 import {installAdmin} from "./admin.js";
 import { walletAddress,referralId,eligible,claimGate,rewardSplit } from "./domain.mjs";
 
-const chains=["base","optimism","ink"];
+
 const menu=()=>new InlineKeyboard().text("Tasks","tasks").text("Claim","claim").row().text("Wallet","wallet").text("Invite friends","invite").row().text("History","history").text("Help","help");
 const back=()=>new InlineKeyboard().text("Back to home","home");
 async function verify(ctx:Context,id:number,tasks:db.Task[]){
@@ -28,8 +30,10 @@ export function createBot(token:string) {
  installAdmin(bot);
  const id=(ctx:Context)=>ctx.from!.id;
  async function home(ctx:Context){
-  await db.walletMode(id(ctx),false);const p=await db.profile(id(ctx));
-  await ctx.reply("GOTTCHI / TEST MODE\n\nWelcome to Gottchi.\n\nDemo rewards: "+(p.own_amount+p.referral_earned)+"\nQualified referrals: "+p.referral_count+"\nWallet: "+(p.verified_wallet_at?"Verified":p.wallet?"Unverified":"Not registered")+"\nNetwork: "+p.selected_chain+"\n\nTestnet only. No mainnet transfers.",{reply_markup:menu()});
+  await db.walletMode(id(ctx),false);await db.cancelChallenge(id(ctx));const p=await db.profile(id(ctx));
+  const message="gottchi. / TESTNET\n\nComplete tasks. Earn test rewards. Invite friends.\n\nConfirmed test rewards: "+p.testnet_earned+"\nConfirmed referrals: "+p.testnet_referrals+"\nWallet: "+(p.verified_wallet_at?"Verified":p.wallet?"Unverified":"Not registered")+"\nNetwork: "+networkName(p.selected_chain)+"\nClaim: "+(p.payout_status??"Not submitted")+"\n\nNo mainnet transfers or financial value.";
+  if(ctx.message?.text?.startsWith("/start")){try{const logo=await readFile("assets/Gottchi.webp");await ctx.replyWithPhoto(new InputFile(logo,"Gottchi.webp"),{caption:message,reply_markup:menu()});return;}catch{}}
+  await ctx.reply(message,{reply_markup:menu()});
  }
  async function showTasks(ctx:Context){
   const c=await db.campaign();const checks=await verify(ctx,id(ctx),c.tasks);const keyboard=new InlineKeyboard();
@@ -39,22 +43,22 @@ export function createBot(token:string) {
  }
  async function wallet(ctx:Context){
   const p=await db.profile(id(ctx));
-  if(p.claimed){await ctx.reply("Wallet locked for your completed demo claim: "+p.wallet,{reply_markup:back()});return;}
+  if(p.claimed){await ctx.reply("Wallet locked for your submitted claim: "+p.wallet,{reply_markup:back()});return;}
   await db.walletMode(id(ctx),true);
   await ctx.reply("Send your public EVM address (0x...). Never send a seed phrase or private key.\nCurrent: "+(p.wallet??"None")+"\nSelect a network below.",{reply_markup:new InlineKeyboard().text("Base","chain:base").text("Optimism","chain:optimism").row().text("Ink","chain:ink").row().text("Cancel","home")});
  }
  async function invite(ctx:Context){
   const p=await db.profile(id(ctx));const split=rewardSplit((await db.campaign()).referral_amount);
-  const username=ctx.me.username;
-  await ctx.reply("INVITE FRIENDS\n\nhttps://t.me/"+username+"?start=ref_"+id(ctx)+"\n\nQualified referrals: "+p.referral_count+"\nDemo referral earnings: "+p.referral_earned+"\nEach qualifying demo referral allocates "+split.referrer+" to you and "+split.burn+" to simulated burning.",{reply_markup:back()});
+  const username=ctx.me.username;if(!username){await ctx.reply("Referral link unavailable.");return;}
+  await ctx.reply("INVITE FRIENDS\n\nhttps://t.me/"+username+"?start=ref_"+id(ctx)+"\n\nConfirmed referrals: "+p.testnet_referrals+"\nConfirmed test rewards (including your claim): "+p.testnet_earned+"\nEach qualifying testnet referral allocates "+split.referrer+" to you and "+split.burn+" to burning on the selected testnet.",{reply_markup:back()});
  }
  async function claim(ctx:Context){
   const p=await db.profile(id(ctx));
   const c=await db.campaign();
-  if(c.paused){await ctx.reply("Demo claims are paused.",{reply_markup:menu()});return;}
+  if(c.paused){await ctx.reply("Testnet claims are paused.",{reply_markup:menu()});return;}
   const gate=claimGate(p.wallet,await verify(ctx,id(ctx),c.tasks),p.claimed);
   if(gate!=="ready"){await ctx.reply(({already_claimed:"You have already claimed.",wallet_required:"Register your wallet first.",tasks_required:"Complete and verify all required tasks first."} as const)[gate],{reply_markup:menu()});return;}
-  if(!p.wallet||!chains.includes(p.selected_chain))throw Error("Invalid claim profile");
+  if(!p.wallet){await ctx.reply("Register your wallet first.");return;}
   if(!p.verified_wallet_at){await ctx.reply("Verify wallet ownership first using Wallet.",{reply_markup:menu()});return;}
   if(!testnetId(p.selected_chain)){await ctx.reply("Select Base, Optimism or Ink.",{reply_markup:menu()});return;}
   if(process.env.GOTTCHI_MODE!=="testnet"){await ctx.reply("Testnet payouts are disabled.",{reply_markup:menu()});return;}
@@ -63,7 +67,7 @@ export function createBot(token:string) {
  }
  async function history(ctx:Context){
   const rows=await db.history(id(ctx));const payouts=await db.testnetHistory(id(ctx));
-  if(payouts.length){await ctx.reply(payouts.map(r=>String(r.amount)+" test tokens / "+String(r.chain)+" / "+String(r.status)+(r.tx_hash?"\n"+r.tx_hash:"")).join("\n"),{reply_markup:back()});return;}
+  if(payouts.length){await ctx.reply(payouts.map(r=>payoutText({amount:r.amount,chain:String(r.chain),status:String(r.status),tx_hash:r.tx_hash})).join("\n"),{reply_markup:back()});return;}
   await ctx.reply(rows.length?rows.map(r=>String(r.amount)+" demo tokens / "+String(r.chain)+" / "+String(r.status)).join("\n"):"No claim history yet.",{reply_markup:back()});
  }
  async function help(ctx:Context){await ctx.reply("Gottchi is in test mode. No financial value or transfers. Use /start to return home. Never send private keys or seed phrases.",{reply_markup:back()});}
@@ -71,6 +75,8 @@ export function createBot(token:string) {
  bot.command("start",home);
  for(const [name,handler] of Object.entries(actions)){bot.command(name,handler);bot.callbackQuery(name,async ctx=>{await ctx.answerCallbackQuery();await handler(ctx);});}
  bot.callbackQuery(/^chain:(base|optimism|ink)$/,async ctx=>{await ctx.answerCallbackQuery();const changed=await db.setChain(id(ctx),ctx.match[1]);const p=await db.profile(id(ctx));await ctx.reply((changed?"Selected network: ":"Network locked: ")+p.selected_chain,{reply_markup:back()});});
+ bot.command("cancel",home);
+ bot.command("challenge",async ctx=>{const ch=await db.getChallenge(id(ctx));if(!ch){await ctx.reply("No active challenge. Open Wallet again.");return;}await ctx.reply(ch.message);});
  bot.command("proof",async ctx=>{
   const signature=ctx.match.trim();
   if(!/^0x[0-9a-fA-F]{130}$/.test(signature)){await ctx.reply("Use /proof followed by the 65-byte signature of the exact challenge. Never send private keys.");return;}
@@ -85,9 +91,12 @@ export function createBot(token:string) {
   if(!address){await ctx.reply("Invalid public EVM address. Try again or /home to cancel.");return;}
   if(p.claimed){await ctx.reply("Wallet locked after claim.");return;}
   const expiry=new Date(Date.now()+10*60_000).toISOString();
-  const message=challengeMessage(ctx.me.username??"Gottchi",id(ctx),address,randomBytes(24).toString("hex"),expiry);
+  if(!ctx.me.username){await ctx.reply("Bot identity unavailable. Try again later.");return;}
+  const message=challengeMessage(ctx.me.username,id(ctx),address,randomBytes(24).toString("hex"),expiry);
   await db.putChallenge(id(ctx),address,message,expiry);
-  await ctx.reply("Sign the exact text in the next message with your own wallet (personal_sign). Then send /proof followed by the signature. Expires in 10 minutes. Do not approve transactions.");
+  const url=signerUrl(process.env.WALLET_SIGNER_URL);
+  const kb=new InlineKeyboard();if(url)kb.url("Open wallet signer in browser",url).row();kb.text("Cancel","home");
+  await ctx.reply("Copy the exact text in the next message. Sign it using your wallet (personal_sign), then paste /proof followed by your signature. Expires in 10 minutes. Never approve transactions, share keys or seed phrases. Use /challenge to display it again.",{reply_markup:kb});
   await ctx.reply(message);
  });
  bot.on("callback_query:data",async ctx=>{await ctx.answerCallbackQuery({text:"Menu expired. Use /home."});});

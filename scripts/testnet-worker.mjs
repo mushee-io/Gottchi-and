@@ -20,6 +20,7 @@ async function main(){
  const pending=await sql`SELECT * FROM testnet_payouts WHERE chain=${network} AND status IN ('processing','broadcast','review') ORDER BY created_at LIMIT 1`;
  let job=pending[0];
  if(job){
+  if(!job.distributor_address||job.distributor_address.toLowerCase()!==address.toLowerCase()){console.log("Distributor mismatch; manual review required");return;}
   if(!job.tx_hash){console.log("Manual reconciliation required for "+job.payout_id);return;}
   const receipt=await client.getTransactionReceipt({hash:job.tx_hash}).catch(()=>null);
   if(!receipt){console.log("Receipt pending or unavailable");return;}
@@ -31,6 +32,8 @@ async function main(){
  }
  const rows=await sql`SELECT * FROM gottchi_take_payout(${network})`;job=rows[0];if(!job){console.log("No eligible payout");return;}
  try{
+  const bound=await sql`UPDATE testnet_payouts SET distributor_address=${address.toLowerCase()} WHERE payout_id=${job.payout_id}::uuid AND status='processing' AND (distributor_address IS NULL OR distributor_address=${address.toLowerCase()}) RETURNING payout_id`;
+  if(!bound.length)throw Error("Distributor mismatch");
   const key=payoutKey(job.payout_id),values=allocation(Number(job.amount),Number(job.referral_amount));
   if(await client.readContract({address,abi,functionName:"processed",args:[key]}))throw Error("Already processed");
   const {request}=await client.simulateContract({account,address,abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
