@@ -1,0 +1,47 @@
+{
+  "base": {
+    "chainId": 84532,
+    "paused": true,
+    "sourceCommit": null,
+    "compiler": null,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null,
+    "tokenTx": null,
+    "distributorTx": null,
+    "fundingTx": null
+  },
+  "optimism": {
+    "chainId": 11155420,
+    "paused": true,
+    "sourceCommit": null,
+    "compiler": null,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null,
+    "tokenTx": null,
+    "distributorTx": null,
+    "fundingTx": null
+  },
+  "ink": {
+    "chainId": 763373,
+    "paused": true,
+    "sourceCommit": null,
+    "compiler": null,
+    "deployer": null,
+    "admin": null,
+    "operator": null,
+    "supply": null,
+    "token": null,
+    "distributor": null,
+    "tokenTx": null,
+    "distributorTx": null,
+    "fundingTx": null
+  }
+}
