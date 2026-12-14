@@ -7,7 +7,8 @@ export function assess(row,env){
  for(const flag of ["TELEGRAM_WEBHOOK_ENABLED","TESTNET_WORKER_ENABLED","TESTNET_SUPERVISOR_ENABLED","NOTIFICATIONS_ENABLED","SPONSORSHIPS_ENABLED","PILOT_MONITOR_ENABLED"]){
   if(env[flag]!==undefined&&env[flag]!=="false")issues.push("UNSAFE_"+flag);
  }
- if(Object.entries(env).some(([k,v])=>v&&(k==="BOT_TOKEN"||/(?:OPERATOR|DEPLOYER)_KEY$/.test(k))))issues.push("UNNEEDED_SECRET_PRESENT");
+ if(Object.entries(env).some(([k,v])=>v&&(["BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET"].includes(k)||/(?:OPERATOR|DEPLOYER|ADMIN|PRIVATE)_KEY$/.test(k))))issues.push("UNNEEDED_SECRET_PRESENT");
+ if(env.CONFIRM_TESTNET_DEPLOY||env.CONFIRM_WEBHOOK_REGISTRATION)issues.push("UNEXPECTED_ACTIVATION_CONFIRMATION");
  if(!row)return [...issues,"CONTROL_ROWS_MISSING"];
  if(row.campaign_paused!==true)issues.push("CAMPAIGN_NOT_PAUSED");
  for(const k of ["payouts_enabled","sponsors_enabled","pilot_approved","security_reviewed","staging_verified","release_approved","pilot_open","elevated_role","owns_users","can_create_schema_objects","can_modify_approval"]){
