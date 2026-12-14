@@ -37,7 +37,7 @@ export function expectedRuntime(artifact,token){
 }
 export async function inspect(pub,p,artifacts,mode){
  if(await pub.getChainId()!==p.id)fail("RPC_CHAIN_MISMATCH");
- const block=await pub.getBlockNumber();
+ const block=await pub.getBlockNumber({cacheTime:0});
  const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
  if(mode==="plan"){
   const [balance,operatorBalance,nonce,pendingNonce,gasPrice,deployerCode]=await Promise.all([
@@ -63,7 +63,9 @@ export async function inspect(pub,p,artifacts,mode){
   read(p.token,T.abi,"totalSupply"),read(p.token,T.abi,"balanceOf",[p.distributor]),read(p.token,T.abi,"decimals"),read(p.token,T.abi,"name"),read(p.token,T.abi,"symbol")]);
  if(address(owner)!==p.admin||address(operator)!==p.operator||address(token)!==p.token)fail("CONTRACT_CONFIGURATION_MISMATCH");
  if(paused!==true)fail("DISTRIBUTOR_NOT_PAUSED");
- if(supply!==p.supply||balance!==p.supply||decimals!==18||name!=="Gottchi Test Token"||symbol!=="tGOTTCHI")fail("TOKEN_CONFIGURATION_MISMATCH");
+ if(supply!==p.supply)fail("TOKEN_SUPPLY_MISMATCH");
+ if(balance!==p.supply)fail("TOKEN_TREASURY_MISMATCH");
+ if(decimals!==18||name!=="Gottchi Test Token"||symbol!=="tGOTTCHI")fail("TOKEN_METADATA_MISMATCH");
  return {network:p.name,chainId:p.id,block:String(block),mode:"read_only_verification",token:p.token,distributor:p.distributor,admin:p.admin,operator:p.operator,paused:true,treasuryUnits:balance.toString(),compiler:T.compiler,tokenRuntimeHash:keccak256(tc),distributorRuntimeHash:keccak256(dc),verified:true,notice:"Fresh paused contract state and compiled runtime matched. Deployment receipts and independent review still required."};
 }
 async function main(){
