@@ -5,6 +5,20 @@ test("isolated postgres concurrency and recovery",async t=>{
  const pool=new pg.Pool({connectionString:url,max:16});t.after(()=>pool.end());
  const q=(sql,args=[])=>pool.query(sql,args);
  for(const file of readdirSync("db").filter(f=>/^\d+.*\.sql$/.test(f)).sort())await q(readFileSync("db/"+file,"utf8"));
+ // Validate the acceptance query against an actual restricted synthetic CI role.
+ const reader="gottchi_ci_phaseiv_reader";
+ await q("CREATE ROLE "+reader+" NOLOGIN");
+ await q("GRANT USAGE ON SCHEMA public TO "+reader);
+ await q("GRANT SELECT ON ALL TABLES IN SCHEMA public TO "+reader);
+ const auditClient=await pool.connect();
+ try{
+  await auditClient.query("BEGIN");
+  await auditClient.query("SET LOCAL ROLE "+reader);
+  const a=(await auditClient.query(readFileSync("db/check-phase-IV-acceptance.sql","utf8"))).rows[0];
+  assert.deepEqual(a,{network_rows:"3",locked_zero_networks:"3",networks_with_reservations:"0",enabled_budget_triggers:"3",can_change_network_limits:false,can_write_payouts:false,campaign_paused:true,payouts_enabled:false,sponsors_enabled:false,pilot_approved:false,release_approved:false,pilot_open:false});
+  console.log(JSON.stringify({mode:"isolated_phase_iv_acceptance",...a}));
+ }finally{await auditClient.query("ROLLBACK");auditClient.release();}
+
  const users=Array.from({length:12},(_,i)=>[1000+i,"0x"+(i+1).toString(16).padStart(40,"0")]);
  for(const [id,w] of users)await q("INSERT INTO users(telegram_id,wallet,verified_wallet_at) VALUES($1,$2,now())",[id,w]);
  await q("UPDATE campaign_control SET paused=false,max_claims=3,budget=300,tasks='[{\"slot\":1}]'::jsonb WHERE id=1");await q("UPDATE testnet_control SET enabled=true WHERE id=1");
@@ -60,6 +74,7 @@ test("isolated postgres concurrency and recovery",async t=>{
  assert.deepEqual(usage,[{chain:"base",used_claims:"3",used_tokens:"300"},{chain:"ink",used_claims:"3",used_tokens:"450"},{chain:"optimism",used_claims:"2",used_tokens:"250"}]);
  await assert.rejects(q("UPDATE testnet_payouts SET amount=1 WHERE payout_id=$1",[job]),/immutable/);
  await assert.rejects(q("DELETE FROM testnet_payouts WHERE payout_id=$1",[job]),/preserved/);
+ await assert.rejects(q("TRUNCATE testnet_payouts"),/preserved|foreign key/);
  const unused=extra.slice(0,4).find((_,i)=>op[i].rows[0].r!=="queued");
  await assert.rejects(q("INSERT INTO testnet_payouts(payout_id,telegram_id,wallet,chain,amount,referral_amount) VALUES($1,$2,$3,'optimism',1,0)",[randomUUID(),unused.id,unused.w]),/budget exhausted/);
  await q("UPDATE network_control SET paused=true WHERE chain='optimism'");
