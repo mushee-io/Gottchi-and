@@ -1,3 +1,4 @@
+import {payoutAllowed} from "../src/release-rules.mjs";
 import {randomUUID} from "node:crypto";
 import {neon} from "@neondatabase/serverless";
 import {createPublicClient,createWalletClient,http,defineChain,parseAbi,getAddress,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
@@ -6,7 +7,7 @@ import {testnetId,payoutKey,allocation} from "../src/testnet-rules.mjs";
 const need=k=>{const v=process.env[k];if(!v)throw Error("Missing "+k);return v;};
 const abi=parseAbi(["function operator() view returns (address)","function token() view returns (address)","function processed(bytes32) view returns (bool)","function distribute(bytes32,address,uint256,address,uint256,uint256)","event Paid(bytes32 indexed id,address indexed recipient,uint256 amount,address referrer,uint256 referral,uint256 burned)"]);
 async function main(){
- if(process.env.GOTTCHI_MODE!=="testnet"||process.env.TESTNET_WORKER_ENABLED!=="true")throw Error("Worker disabled");
+ if(!payoutAllowed(process.env)||process.env.TESTNET_WORKER_ENABLED!=="true")throw Error("Worker disabled");
  const network=process.argv[2],id=testnetId(network);if(!id)throw Error("Unsupported testnet");
  const rpc=need("TESTNET_RPC_URL");if(new URL(rpc).protocol!=="https:")throw Error("HTTPS RPC required");
  const chain=defineChain({id,name:network,nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:[rpc]}},testnet:true});

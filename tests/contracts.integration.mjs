@@ -76,3 +76,16 @@ test("token deployment is rejected on a mainnet chain ID",async t=>{
  const a=artifacts.GottchiTestToken;
  await assert.rejects(pub.estimateGas({account:owner.account,data:(await import("viem")).encodeDeployData({abi:a.abi,bytecode:a.bytecode,args:[parseEther("1000")]})}));
 });
+
+for(const id of [84532,11155420,763373])test("local testnet chain "+id+" deploy and payout",async t=>{
+ const {pub,owner,operator,user,referrer,wait,deploy}=await fixture(t,id);
+ const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
+ const token=await deploy(owner,T,[parseEther("150")]),distributor=await deploy(owner,D,[token,owner.account.address,operator.account.address]);
+ const call=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
+ await call(owner,token,T.abi,"transfer",[distributor,parseEther("150")]);
+ await call(owner,distributor,D.abi,"unpause");
+ const key="0x"+"1".padStart(64,"0");
+ await call(operator,distributor,D.abi,"distribute",[key,user.account.address,parseEther("100"),referrer.account.address,parseEther("25"),parseEther("25")]);
+ assert.equal(await pub.readContract({address:token,abi:T.abi,functionName:"balanceOf",args:[user.account.address]}),parseEther("100"));
+ assert.equal(await pub.readContract({address:token,abi:T.abi,functionName:"totalSupply"}),parseEther("125"));
+});

@@ -1,6 +1,7 @@
+import {payoutAllowed} from "../src/release-rules.mjs";
 import {neon} from "@neondatabase/serverless";
 import {noticeText} from "../src/presentation.mjs";
-if(process.env.GOTTCHI_MODE!=="testnet"||process.env.NOTIFICATIONS_ENABLED!=="true")throw Error("Notifications disabled");
+if(!payoutAllowed(process.env)||process.env.NOTIFICATIONS_ENABLED!=="true")throw Error("Notifications disabled");
 const token=process.env.BOT_TOKEN;if(!token||!process.env.DATABASE_URL)throw Error("Missing notification configuration");
 const sql=neon(process.env.DATABASE_URL);
 for(let i=0;i<20;i++){

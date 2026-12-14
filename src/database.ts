@@ -79,7 +79,9 @@ export async function review(actor:number,id:number){
  INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}::text) FROM changed RETURNING id`;return r.length;
 }
 export async function checkDatabase() {
- await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LEFT JOIN telegram_updates tu ON false CROSS JOIN pilot_control pc LEFT JOIN pilot_network_health ph ON false LIMIT 0`;
+ await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LEFT JOIN telegram_updates tu ON false CROSS JOIN pilot_control pc LEFT JOIN pilot_network_health ph ON false CROSS JOIN release_control rc LIMIT 0`;
+ const rows=await sql()`SELECT 1 AS ok FROM release_control r CROSS JOIN pilot_control p CROSS JOIN campaign_control c CROSS JOIN testnet_control t CROSS JOIN sponsor_control s WHERE r.id=1 AND p.id=1 AND c.id=1 AND t.id=1 AND s.id=1`;
+ if(!rows.length)throw Error("Missing release control rows");
 }
 
 export async function putChallenge(id:number,wallet:string,message:string,expiry:string){

@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import * as db from "./database.js";
+import * as database from "./database.js";
+import {payoutAllowed} from "./release-rules.mjs";
 import {readFile} from "node:fs/promises";
 import {networkName,payoutText,signerUrl} from "./presentation.mjs";
 import {randomBytes,randomUUID} from "node:crypto";
@@ -13,14 +14,14 @@ import { walletAddress,referralId,eligible,claimGate,rewardSplit } from "./domai
 
 const menu=()=>{const k=new InlineKeyboard().text("Tasks","tasks").text("Claim","claim").row().text("Wallet","wallet").text("Invite friends","invite").row().text("History","history").text("Help","help");if(sponsorMenuEnabled())k.row().text("Discover · Sponsored","sponsor:browse");return k;};
 const back=()=>new InlineKeyboard().text("Back to home","home");
-async function verify(ctx:Context,id:number,tasks:db.Task[]){
+async function verify(ctx:Context,id:number,tasks:database.Task[]){
  return Promise.all(tasks.map(async t=>{
   if(!t.chat)return false;
   const chat=/^-?\d+$/.test(t.chat)?Number(t.chat):t.chat;
   try{const m=await ctx.api.getChatMember(chat,id);return eligible(m.status,m.status==="restricted"&&m.is_member);}catch{return false;}
  }));
 }
-export function createBot(token:string) {
+export function createBot(token:string,db:typeof database=database) {
  const bot=new Bot(token);
  bot.use(async(ctx,next)=>{
   if(ctx.chat?.type!=="private"||!ctx.from||ctx.from.is_bot)return;
@@ -65,7 +66,7 @@ export function createBot(token:string) {
   if(!p.wallet){await ctx.reply("Register your wallet first.");return;}
   if(!p.verified_wallet_at){await ctx.reply("Verify wallet ownership first using Wallet.",{reply_markup:menu()});return;}
   if(!testnetId(p.selected_chain)){await ctx.reply("Select Base, Optimism or Ink.",{reply_markup:menu()});return;}
-  if(process.env.GOTTCHI_MODE!=="testnet"){await ctx.reply("Testnet payouts are disabled.",{reply_markup:menu()});return;}
+  if(!payoutAllowed(process.env)){await ctx.reply("Testnet payouts are disabled.",{reply_markup:menu()});return;}
   const result=await db.queueTestnet(id(ctx),p.wallet,p.selected_chain,c.revision,randomUUID());
   await ctx.reply(result==="queued"?"TESTNET CLAIM QUEUED. Check History for confirmation. No transaction has been sent yet.":result==="pilot_closed"?"The approved testnet window is not open.":"Testnet claim not queued: "+result,{reply_markup:menu()});
  }
@@ -74,7 +75,7 @@ export function createBot(token:string) {
   if(payouts.length){await ctx.reply(payouts.map(r=>payoutText({amount:r.amount,chain:String(r.chain),status:String(r.status),tx_hash:r.tx_hash})).join("\n"),{reply_markup:back()});return;}
   await ctx.reply(rows.length?rows.map(r=>String(r.amount)+" demo tokens / "+String(r.chain)+" / "+String(r.status)).join("\n"):"No claim history yet.",{reply_markup:back()});
  }
- async function help(ctx:Context){await ctx.reply("Gottchi is in test mode. No financial value or transfers. Use /start to return home. Never send private keys or seed phrases.",{reply_markup:back()});}
+ async function help(ctx:Context){await ctx.reply("Gottchi uses test tokens only. They have no financial value. Use /start to return home. Never send private keys or seed phrases.",{reply_markup:back()});}
  const actions={home,tasks:showTasks,wallet,invite,claim,history,help};
  bot.command("start",home);
  for(const [name,handler] of Object.entries(actions)){bot.command(name,handler);bot.callbackQuery(name,async ctx=>{await ctx.answerCallbackQuery();await handler(ctx);});}

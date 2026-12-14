@@ -11,6 +11,9 @@ test("isolated postgres concurrency and recovery",async t=>{
  assert.equal((await q("SELECT gottchi_pilot_open() AS ok")).rows[0].ok,false);
  assert.equal((await q("SELECT gottchi_testnet_claim($1,$2,'base',1,$3) AS r",[users[0][0],users[0][1],randomUUID()])).rows[0].r,"pilot_closed");
  await q("UPDATE pilot_control SET starts_at=now()-interval '1 hour',approved=true WHERE id=1");
+ assert.equal((await q("SELECT gottchi_pilot_open() AS ok")).rows[0].ok,false);
+ await q("UPDATE release_control SET security_reviewed=true,staging_verified=true,reviewed_commit=$1,approved_at=now() WHERE id=1",["a".repeat(40)]);
+ assert.equal((await q("SELECT gottchi_pilot_open() AS ok")).rows[0].ok,true);
  assert.equal((await q("SELECT count(*)::int n FROM pilot_daily")).rows[0].n,14);
  const claims=await Promise.all(users.map(([id,w])=>q("SELECT gottchi_testnet_claim($1,$2,'base',1,$3) AS r",[id,w,randomUUID()])));
  assert.equal(claims.filter(x=>x.rows[0].r==="queued").length,3);

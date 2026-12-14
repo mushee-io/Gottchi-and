@@ -1,3 +1,4 @@
+import {stageAllowed} from "../src/release-rules.mjs";
 import {createPublicClient,createWalletClient,http,defineChain,getAddress,parseEther,zeroAddress} from "viem";
 import {privateKeyToAccount} from "viem/accounts";
 import {compile} from "./compile-contracts.mjs";
@@ -6,7 +7,7 @@ const need=k=>{const v=process.env[k];if(!v)throw Error("Missing "+k);return v;}
 async function main(){
  const name=process.argv[2],id=testnetId(name);
  if(!id)throw Error("Only base, optimism, ink supported");
- if(process.env.GOTTCHI_MODE!=="testnet"||process.env.CONFIRM_TESTNET_DEPLOY!==name)throw Error("Deployment disabled; exact testnet confirmation required");
+ if(!stageAllowed(process.env)||process.env.CONFIRM_TESTNET_DEPLOY!==name)throw Error("Deployment disabled; exact testnet confirmation required");
  const rpc=need("TESTNET_RPC_URL");if(new URL(rpc).protocol!=="https:")throw Error("HTTPS RPC required");
  const chain=defineChain({id,name,nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:[rpc]}},testnet:true});
  const pub=createPublicClient({chain,transport:http(rpc)});

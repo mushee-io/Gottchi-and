@@ -1,5 +1,6 @@
 import {webhookCallback} from "grammy";
 import {createBot} from "../src/bot.js";
+import {stageAllowed} from "../src/release-rules.mjs";
 import {required} from "../src/config.js";
 import {validWebhookSecret} from "../src/security/webhook.js";
 import {readUpdate} from "../src/security/update.js";
@@ -8,7 +9,7 @@ let handle:((request:Request)=>Promise<Response>)|undefined;
 export default {async fetch(request:Request):Promise<Response>{
  if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});
  try{
- if(process.env.TELEGRAM_WEBHOOK_ENABLED!=="true")return new Response("Disabled",{status:503});
+ if(!stageAllowed(process.env)||process.env.TELEGRAM_WEBHOOK_ENABLED!=="true")return new Response("Disabled",{status:503});
  if(!validWebhookSecret(request.headers.get("x-telegram-bot-api-secret-token"),required("TELEGRAM_WEBHOOK_SECRET")))return new Response("Unauthorized",{status:401});
  if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return new Response("Unsupported media type",{status:415});
  let update;try{update=await readUpdate(request);}catch(e){return new Response("Invalid update",{status:e instanceof RangeError?413:400});}
