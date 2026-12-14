@@ -29,7 +29,7 @@ export function expectedRuntime(artifact,token){
   const value=address(token).slice(2).toLowerCase().padStart(64,"0");
   for(const ref of groups[0]){
    const i=ref.start*2;
-   if(!Number.isSafeInteger(i)||i<0||ref.length!==32||i+64>body.length)fail("BAD_IMMUTABLE_OFFSET");
+   if(!Number.isSafeInteger(i)||i<0||ref.length!==32||i+64>body.length||body.slice(i,i+64)!=="0".repeat(64))fail("BAD_IMMUTABLE_OFFSET");
    body=body.slice(0,i)+value+body.slice(i+64);
   }
  }
