@@ -1,0 +1,56 @@
+[
+  {
+    "network": "base",
+    "chainId": 84532,
+    "environment": {
+      "GOTTCHI_STAGE": "staging",
+      "GOTTCHI_MODE": "disabled",
+      "TESTNET_WORKER_ENABLED": "false",
+      "TESTNET_SUPERVISOR_ENABLED": "false",
+      "TELEGRAM_WEBHOOK_ENABLED": "false",
+      "NOTIFICATIONS_ENABLED": "false",
+      "SPONSORSHIPS_ENABLED": "false",
+      "PILOT_MONITOR_ENABLED": "false",
+      "BASE_RPC_URL": "https://sepolia.base.org",
+      "BASE_DEPLOYER_ADDRESS": "",
+      "BASE_ADMIN_ADDRESS": "",
+      "BASE_OPERATOR_ADDRESS": ""
+    }
+  },
+  {
+    "network": "optimism",
+    "chainId": 11155420,
+    "environment": {
+      "GOTTCHI_STAGE": "staging",
+      "GOTTCHI_MODE": "disabled",
+      "TESTNET_WORKER_ENABLED": "false",
+      "TESTNET_SUPERVISOR_ENABLED": "false",
+      "TELEGRAM_WEBHOOK_ENABLED": "false",
+      "NOTIFICATIONS_ENABLED": "false",
+      "SPONSORSHIPS_ENABLED": "false",
+      "PILOT_MONITOR_ENABLED": "false",
+      "OPTIMISM_RPC_URL": "https://sepolia.optimism.io",
+      "OPTIMISM_DEPLOYER_ADDRESS": "",
+      "OPTIMISM_ADMIN_ADDRESS": "",
+      "OPTIMISM_OPERATOR_ADDRESS": ""
+    }
+  },
+  {
+    "network": "ink",
+    "chainId": 763373,
+    "environment": {
+      "GOTTCHI_STAGE": "staging",
+      "GOTTCHI_MODE": "disabled",
+      "TESTNET_WORKER_ENABLED": "false",
+      "TESTNET_SUPERVISOR_ENABLED": "false",
+      "TELEGRAM_WEBHOOK_ENABLED": "false",
+      "NOTIFICATIONS_ENABLED": "false",
+      "SPONSORSHIPS_ENABLED": "false",
+      "PILOT_MONITOR_ENABLED": "false",
+      "INK_RPC_URL": "https://rpc-gel-sepolia.inkonchain.com",
+      "INK_DEPLOYER_ADDRESS": "",
+      "INK_ADMIN_ADDRESS": "",
+      "INK_OPERATOR_ADDRESS": ""
+    }
+  }
+]
