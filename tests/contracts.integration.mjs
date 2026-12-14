@@ -1,0 +1,56 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import ganache from "ganache";
+import {createPublicClient,createWalletClient,custom,defineChain,parseEther,zeroAddress,decodeEventLog} from "viem";
+import {compile} from "../scripts/compile-contracts.mjs";
+const artifacts=compile();
+const chain=id=>defineChain({id,name:"Local EVM",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:["http://127.0.0.1:8545"]}},testnet:true});
+async function fixture(t,id=31337){
+ const provider=ganache.provider({chain:{chainId:id},wallet:{deterministic:true,totalAccounts:6},logging:{quiet:true}});
+ t.after(async()=>{await provider.disconnect();});
+ const transport=custom(provider),network=chain(id),pub=createPublicClient({chain:network,transport});
+ const wallets=Object.keys(provider.getInitialAccounts()).map(account=>createWalletClient({account,chain:network,transport}));
+ const [owner,operator,user,referrer,outsider]=wallets;
+ const wait=async hash=>{const r=await pub.waitForTransactionReceipt({hash,pollingInterval:50});assert.equal(r.status,"success");return r;};
+ const deploy=async(w,a,args)=>{const r=await wait(await w.deployContract({abi:a.abi,bytecode:a.bytecode,args}));assert.ok(r.contractAddress);return r.contractAddress;};
+ return {pub,owner,operator,user,referrer,outsider,wait,deploy};
+}
+test("local contract lifecycle: pause, access, payout, burn, replay, rotation, atomic failure",async t=>{
+ const {pub,owner,operator,user,referrer,outsider,wait,deploy}=await fixture(t);
+ const T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
+ const token=await deploy(owner,T,[parseEther("1000")]);
+ const distributor=await deploy(owner,D,[token,owner.account.address,operator.account.address]);
+ const read=(address,abi,functionName,args=[])=>pub.readContract({address,abi,functionName,args});
+ const invoke=async(w,address,abi,functionName,args=[])=>{const {request}=await pub.simulateContract({account:w.account,address,abi,functionName,args});return wait(await w.writeContract(request));};
+ const bal=a=>read(token,T.abi,"balanceOf",[a]);
+ const supply=()=>read(token,T.abi,"totalSupply");
+ const key=n=>"0x"+n.toString(16).padStart(64,"0");
+ const payout=(w,id,amount=parseEther("100"),ref=parseEther("25"),burn=ref,who=referrer.account.address)=>invoke(w,distributor,D.abi,"distribute",[key(id),user.account.address,amount,who,ref,burn]);
+ assert.equal(await read(distributor,D.abi,"paused"),true);
+ await invoke(owner,token,T.abi,"transfer",[distributor,parseEther("500")]);
+ await assert.rejects(payout(operator,1));
+ await assert.rejects(invoke(outsider,distributor,D.abi,"unpause"));
+ await invoke(owner,distributor,D.abi,"unpause");
+ await assert.rejects(payout(outsider,1));
+ await assert.rejects(payout(operator,0));
+ await assert.rejects(payout(operator,1,parseEther("100"),parseEther("25"),parseEther("24")));
+ await assert.rejects(payout(operator,1,parseEther("100"),parseEther("25"),parseEther("25"),user.account.address));
+ const receipt=await payout(operator,1);
+ const paid=receipt.logs.filter(l=>l.address.toLowerCase()===distributor.toLowerCase()).map(l=>decodeEventLog({abi:D.abi,data:l.data,topics:l.topics})).find(e=>e.eventName==="Paid");
+ assert.ok(paid);assert.equal(paid.args.id,key(1));assert.equal(paid.args.amount,parseEther("100"));assert.equal(paid.args.referral,parseEther("25"));assert.equal(paid.args.burned,parseEther("25"));
+ assert.equal(await bal(user.account.address),parseEther("100"));assert.equal(await bal(referrer.account.address),parseEther("25"));assert.equal(await bal(distributor),parseEther("350"));assert.equal(await supply(),parseEther("975"));
+ assert.equal(await read(distributor,D.abi,"processed",[key(1)]),true);await assert.rejects(payout(operator,1));
+ await payout(operator,2,parseEther("50"),0n,0n,zeroAddress);
+ assert.equal(await bal(user.account.address),parseEther("150"));assert.equal(await supply(),parseEther("975"));
+ await assert.rejects(payout(operator,3,parseEther("290")));
+ assert.equal(await read(distributor,D.abi,"processed",[key(3)]),false);assert.equal(await bal(user.account.address),parseEther("150"));assert.equal(await bal(distributor),parseEther("300"));assert.equal(await supply(),parseEther("975"));
+ await assert.rejects(invoke(outsider,distributor,D.abi,"setOperator",[outsider.account.address]));
+ await invoke(owner,distributor,D.abi,"setOperator",[outsider.account.address]);await assert.rejects(payout(operator,3));
+ await payout(outsider,3,parseEther("50"),0n,0n,zeroAddress);
+ await invoke(owner,distributor,D.abi,"pause");await assert.rejects(payout(outsider,4));
+});
+test("token deployment is rejected on a mainnet chain ID",async t=>{
+ const {pub,owner}=await fixture(t,1);
+ const a=artifacts.GottchiTestToken;
+ await assert.rejects(pub.estimateGas({account:owner.account,data:(await import("viem")).encodeDeployData({abi:a.abi,bytecode:a.bytecode,args:[parseEther("1000")]})}));
+});

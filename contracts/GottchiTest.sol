@@ -20,7 +20,7 @@ contract GottchiDistributor is Ownable,Pausable {
  event Paid(bytes32 indexed id,address indexed recipient,uint256 amount,address referrer,uint256 referral,uint256 burned);
  constructor(GottchiTestToken t,address admin,address worker) Ownable(admin){
  require(block.chainid==84532||block.chainid==11155420||block.chainid==763373||block.chainid==31337,"testnet only");
- require(address(t).code.length>0&&worker!=address(0),"invalid configuration");token=t;operator=worker;
+ require(address(t).code.length>0&&worker!=address(0),"invalid configuration");token=t;operator=worker;_pause();
  }
  function setOperator(address next) external onlyOwner {require(next!=address(0),"invalid operator");operator=next;}
  function pause() external onlyOwner {_pause();}

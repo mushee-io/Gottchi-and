@@ -1,0 +1,32 @@
+import {createPublicClient,createWalletClient,http,defineChain,getAddress,parseEther,zeroAddress} from "viem";
+import {privateKeyToAccount} from "viem/accounts";
+import {compile} from "./compile-contracts.mjs";
+import {testnetId} from "../src/testnet-rules.mjs";
+const need=k=>{const v=process.env[k];if(!v)throw Error("Missing "+k);return v;};
+async function main(){
+ const name=process.argv[2],id=testnetId(name);
+ if(!id)throw Error("Only base, optimism, ink supported");
+ if(process.env.GOTTCHI_MODE!=="testnet"||process.env.CONFIRM_TESTNET_DEPLOY!==name)throw Error("Deployment disabled; exact testnet confirmation required");
+ const rpc=need("TESTNET_RPC_URL");if(new URL(rpc).protocol!=="https:")throw Error("HTTPS RPC required");
+ const chain=defineChain({id,name,nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:[rpc]}},testnet:true});
+ const pub=createPublicClient({chain,transport:http(rpc)});
+ if(await pub.getChainId()!==id)throw Error("RPC chain mismatch");
+ const account=privateKeyToAccount(need("TESTNET_DEPLOYER_KEY"));
+ const operator=getAddress(need("TESTNET_OPERATOR_ADDRESS"));
+ const admin=getAddress(need("TESTNET_ADMIN_ADDRESS"));
+ if(operator===admin||operator===account.address||operator===zeroAddress||admin===zeroAddress)throw Error("Separate operator and admin/deployer required");
+ const amount=need("TESTNET_SUPPLY");if(!/^[1-9]\d{0,8}$/.test(amount))throw Error("Supply must be a whole number from 1 to 999999999");
+ const supply=parseEther(amount);
+ const wallet=createWalletClient({account,chain,transport:http(rpc)});
+ const artifacts=compile(),T=artifacts.GottchiTestToken,D=artifacts.GottchiDistributor;
+ const receipt=async hash=>{const r=await pub.waitForTransactionReceipt({hash,confirmations:2,timeout:180000});if(r.status!=="success")throw Error("Transaction failed: "+hash);return r;};
+ const create=async(a,args)=>{const hash=await wallet.deployContract({abi:a.abi,bytecode:a.bytecode,args});console.log("Deployment submitted",a.contractName,hash);const r=await receipt(hash);if(!r.contractAddress)throw Error("No deployed address");console.log(a.contractName,r.contractAddress);return r.contractAddress;};
+ const token=await create(T,[supply]);const distributor=await create(D,[token,admin,operator]);
+ const {request}=await pub.simulateContract({account,address:token,abi:T.abi,functionName:"transfer",args:[distributor,supply]});
+ const hash=await wallet.writeContract(request);console.log("Funding submitted",hash);await receipt(hash);
+ const balance=await pub.readContract({address:token,abi:T.abi,functionName:"balanceOf",args:[distributor]});
+ const paused=await pub.readContract({address:distributor,abi:D.abi,functionName:"paused"});
+ if(balance!==supply||!paused)throw Error("Post-deploy check failed");
+ console.log(JSON.stringify({network:name,chainId:id,token,distributor,operator,admin,supply:amount,paused:true}));
+}
+main().catch(e=>{console.error("Deployment stopped. Preserve printed transaction hashes; reconcile before rerun. "+(e instanceof Error&&/^Missing |^Only |^Deployment disabled|^Separate |^Supply |^RPC |^HTTPS /.test(e.message)?e.message:"Review private logs/configuration."));process.exitCode=1;});
