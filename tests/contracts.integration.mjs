@@ -1,16 +1,23 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import ganache from "ganache";
-import {privateKeyToAccount} from "viem/accounts";
-import {createPublicClient,createWalletClient,custom,defineChain,parseEther,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {setTimeout as delay} from "node:timers/promises";
+import {mnemonicToAccount} from "viem/accounts";
+import {createPublicClient,createWalletClient,http,defineChain,parseEther,zeroAddress,decodeEventLog,encodeFunctionData,keccak256} from "viem";
 import {compile} from "../scripts/compile-contracts.mjs";
 const artifacts=compile();
 const chain=id=>defineChain({id,name:"Local EVM",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:["http://127.0.0.1:8545"]}},testnet:true});
 async function fixture(t,id=31337){
- const provider=ganache.provider({chain:{chainId:id},wallet:{deterministic:true,totalAccounts:6},logging:{quiet:true}});
- t.after(async()=>{await provider.disconnect();});
- const transport=custom(provider),network=chain(id),pub=createPublicClient({chain:network,transport});
- const wallets=Object.values(provider.getInitialAccounts()).map(entry=>createWalletClient({account:privateKeyToAccount(entry.secretKey),chain:network,transport}));
+ const port=id===1?18546:18545;
+ const mnemonic="test test test test test test test test test test test junk";
+ const child=spawn("anvil",["--host","127.0.0.1","--port",String(port),"--chain-id",String(id),"--mnemonic",mnemonic,"--silent"],{stdio:"ignore"});
+ let spawnError;child.on("error",e=>{spawnError=e;});
+ t.after(async()=>{if(child.exitCode===null&&child.pid){child.kill();await once(child,"exit");}});
+ const transport=http("http://127.0.0.1:"+port,{retryCount:0,timeout:1000}),network=chain(id),pub=createPublicClient({chain:network,transport});
+ let ready=false;for(let i=0;i<80;i++){if(spawnError||child.exitCode!==null)throw Error("Anvil could not start");try{ready=await pub.getChainId()===id;if(ready)break;}catch{}await delay(100);}
+ if(!ready)throw Error("Local Anvil unavailable");
+ const wallets=Array.from({length:5},(_,addressIndex)=>createWalletClient({account:mnemonicToAccount(mnemonic,{addressIndex}),chain:network,transport}));
  const [owner,operator,user,referrer,outsider]=wallets;
  const wait=async hash=>{const r=await pub.waitForTransactionReceipt({hash,pollingInterval:50});assert.equal(r.status,"success");return r;};
  const deploy=async(w,a,args)=>{const r=await wait(await w.deployContract({abi:a.abi,bytecode:a.bytecode,args}));assert.ok(r.contractAddress);return r.contractAddress;};

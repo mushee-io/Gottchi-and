@@ -31,7 +31,7 @@
     "tsx": "^4.19.3",
     "@openzeppelin/contracts": "5.4.0",
     "solc": "0.8.24",
-    "ganache": "7.9.2",
-    "pg": "8.16.3"
+    "pg": "8.16.3",
+    "@foundry-rs/anvil": "1.7.1"
   }
 }
