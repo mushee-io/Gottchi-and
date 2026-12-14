@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import ganache from "ganache";
+import {privateKeyToAccount} from "viem/accounts";
 import {createPublicClient,createWalletClient,custom,defineChain,parseEther,zeroAddress,decodeEventLog} from "viem";
 import {compile} from "../scripts/compile-contracts.mjs";
 const artifacts=compile();
@@ -9,7 +10,7 @@ async function fixture(t,id=31337){
  const provider=ganache.provider({chain:{chainId:id},wallet:{deterministic:true,totalAccounts:6},logging:{quiet:true}});
  t.after(async()=>{await provider.disconnect();});
  const transport=custom(provider),network=chain(id),pub=createPublicClient({chain:network,transport});
- const wallets=Object.keys(provider.getInitialAccounts()).map(account=>createWalletClient({account,chain:network,transport}));
+ const wallets=Object.values(provider.getInitialAccounts()).map(entry=>createWalletClient({account:privateKeyToAccount(entry.secretKey),chain:network,transport}));
  const [owner,operator,user,referrer,outsider]=wallets;
  const wait=async hash=>{const r=await pub.waitForTransactionReceipt({hash,pollingInterval:50});assert.equal(r.status,"success");return r;};
  const deploy=async(w,a,args)=>{const r=await wait(await w.deployContract({abi:a.abi,bytecode:a.bytecode,args}));assert.ok(r.contractAddress);return r.contractAddress;};
