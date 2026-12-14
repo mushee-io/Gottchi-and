@@ -79,7 +79,7 @@ export async function review(actor:number,id:number){
  INSERT INTO admin_audit(actor,action,detail) SELECT ${String(actor)}::bigint,'review',jsonb_build_object('target',${String(id)}::text) FROM changed RETURNING id`;return r.length;
 }
 export async function checkDatabase() {
- await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LEFT JOIN telegram_updates tu ON false LIMIT 0`;
+ await sql()`SELECT u.blocked,p.status,x.paused,t.enabled,n.kind FROM users u LEFT JOIN testnet_payouts p ON p.telegram_id=u.telegram_id CROSS JOIN campaign_control x CROSS JOIN testnet_control t LEFT JOIN payout_notifications n ON n.payout_id=p.payout_id CROSS JOIN sponsor_control sc LEFT JOIN telegram_updates tu ON false CROSS JOIN pilot_control pc LEFT JOIN pilot_network_health ph ON false LIMIT 0`;
 }
 
 export async function putChallenge(id:number,wallet:string,message:string,expiry:string){
@@ -113,3 +113,9 @@ export async function finishUpdate(bot:string,id:number,status:"done"|"review"){
 }
 export async function recoveryJobs(){return sql()`SELECT payout_id::text,chain,status,tx_hash,error_code FROM testnet_payouts WHERE status IN ('review','processing','broadcast') ORDER BY updated_at LIMIT 10`;}
 export async function requeueUnsigned(actor:number,id:string){const r=await sql()`SELECT gottchi_requeue_unsigned(${String(actor)}::bigint,${id}::uuid) AS ok`;return r[0].ok===true;}
+
+export async function pilotOverview(){const [c,n]=await Promise.all([sql()`SELECT p.starts_at::text,p.approved,c.paused,t.enabled,(SELECT count(*) FROM pilot_incidents WHERE resolved_at IS NULL)::text AS incidents FROM pilot_control p CROSS JOIN campaign_control c CROSS JOIN testnet_control t WHERE p.id=1 AND c.id=1 AND t.id=1`,sql()`SELECT q.*,h.status,h.checked_at::text,coalesce(h.checked_at<now()-interval '5 minutes',true) AS stale_health FROM pilot_queue q LEFT JOIN pilot_network_health h USING(chain) ORDER BY chain`]);return {control:c[0],networks:n};}
+export async function pilotDaily(){return sql()`SELECT * FROM pilot_daily WHERE starts_at<=now() ORDER BY day`;}
+export async function pilotIncidents(){return sql()`SELECT id::text,scope,code,severity,opened_at::text FROM pilot_incidents WHERE resolved_at IS NULL ORDER BY opened_at DESC LIMIT 20`;}
+export async function openPilotIncident(actor:number,p:{scope:string;code:string;severity:string}){const r=await sql()`SELECT gottchi_incident(${p.scope},${p.code},${p.severity},${String(actor)}::bigint)::text AS id`;return String(r[0].id);}
+export async function resolvePilotIncident(actor:number,id:string){const r=await sql()`SELECT gottchi_resolve_incident(${id}::bigint,${String(actor)}::bigint) AS ok`;return r[0].ok===true;}

@@ -6,6 +6,7 @@ import {randomBytes,randomUUID} from "node:crypto";
 import {verifyMessage} from "viem";
 import {challengeMessage,testnetId} from "./testnet-rules.mjs";
 import {installAdmin} from "./admin.js";
+import {installPilot} from "./pilot.js";
 import {installSponsors,sponsorMenuEnabled} from "./sponsors.js";
 import { walletAddress,referralId,eligible,claimGate,rewardSplit } from "./domain.mjs";
 
@@ -29,6 +30,7 @@ export function createBot(token:string) {
   await next();
  });
  installAdmin(bot);
+ installPilot(bot);
  installSponsors(bot);
  const id=(ctx:Context)=>ctx.from!.id;
  async function home(ctx:Context){
@@ -65,7 +67,7 @@ export function createBot(token:string) {
   if(!testnetId(p.selected_chain)){await ctx.reply("Select Base, Optimism or Ink.",{reply_markup:menu()});return;}
   if(process.env.GOTTCHI_MODE!=="testnet"){await ctx.reply("Testnet payouts are disabled.",{reply_markup:menu()});return;}
   const result=await db.queueTestnet(id(ctx),p.wallet,p.selected_chain,c.revision,randomUUID());
-  await ctx.reply(result==="queued"?"TESTNET CLAIM QUEUED. Check History for confirmation. No transaction has been sent yet.":"Testnet claim not queued: "+result,{reply_markup:menu()});
+  await ctx.reply(result==="queued"?"TESTNET CLAIM QUEUED. Check History for confirmation. No transaction has been sent yet.":result==="pilot_closed"?"The approved testnet window is not open.":"Testnet claim not queued: "+result,{reply_markup:menu()});
  }
  async function history(ctx:Context){
   const rows=await db.history(id(ctx));const payouts=await db.testnetHistory(id(ctx));

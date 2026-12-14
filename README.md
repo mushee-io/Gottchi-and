@@ -24,3 +24,6 @@ See [V0.7 guide](docs/V0.7-sponsors.md). Sponsored discovery defaults off; reven
 
 ## V0.8 — security and deployment preparation
 See [V0.8 security guide](docs/V0.8-security.md). All live services remain disabled.
+
+## V0.9 — Testnet readiness
+See [14-day testnet runbook](docs/V0.9-pilot.md). Pilot approval, scheduling, hosting and real testnet deployment remain external. All live switches remain disabled.

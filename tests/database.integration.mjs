@@ -8,6 +8,10 @@ test("isolated postgres concurrency and recovery",async t=>{
  const users=Array.from({length:12},(_,i)=>[1000+i,"0x"+(i+1).toString(16).padStart(40,"0")]);
  for(const [id,w] of users)await q("INSERT INTO users(telegram_id,wallet,verified_wallet_at) VALUES($1,$2,now())",[id,w]);
  await q("UPDATE campaign_control SET paused=false,max_claims=3,budget=300,tasks='[{\"slot\":1}]'::jsonb WHERE id=1");await q("UPDATE testnet_control SET enabled=true WHERE id=1");
+ assert.equal((await q("SELECT gottchi_pilot_open() AS ok")).rows[0].ok,false);
+ assert.equal((await q("SELECT gottchi_testnet_claim($1,$2,'base',1,$3) AS r",[users[0][0],users[0][1],randomUUID()])).rows[0].r,"pilot_closed");
+ await q("UPDATE pilot_control SET starts_at=now()-interval '1 hour',approved=true WHERE id=1");
+ assert.equal((await q("SELECT count(*)::int n FROM pilot_daily")).rows[0].n,14);
  const claims=await Promise.all(users.map(([id,w])=>q("SELECT gottchi_testnet_claim($1,$2,'base',1,$3) AS r",[id,w,randomUUID()])));
  assert.equal(claims.filter(x=>x.rows[0].r==="queued").length,3);
  assert.equal((await q("SELECT count(*)::int n FROM testnet_payouts")).rows[0].n,3);
@@ -27,6 +31,16 @@ test("isolated postgres concurrency and recovery",async t=>{
  assert.equal((await q("SELECT gottchi_prepare_payout($1,$2,$3) AS ok",[job,newLease,hash])).rows[0].ok,true);
  await q("UPDATE campaign_control SET paused=true WHERE id=1");await q("UPDATE testnet_payouts SET updated_at=now()-interval '6 minutes' WHERE payout_id=$1",[job]);
  assert.equal((await q("SELECT gottchi_requeue_unsigned(1000,$1) AS ok",[job])).rows[0].ok,false);
+ await q("UPDATE testnet_payouts SET status='confirmed' WHERE payout_id=$1",[job]);
+ const first=(await q("SELECT confirmed_at FROM testnet_payouts WHERE payout_id=$1",[job])).rows[0].confirmed_at;
+ assert.ok(first);await q("UPDATE testnet_payouts SET status='confirmed' WHERE payout_id=$1",[job]);
+ assert.deepEqual((await q("SELECT confirmed_at FROM testnet_payouts WHERE payout_id=$1",[job])).rows[0].confirmed_at,first);
+ const day=(await q("SELECT claims,confirmations,signups,first_proofs FROM pilot_daily WHERE day=0")).rows[0];assert.equal(Number(day.claims),3);assert.equal(Number(day.confirmations),1);assert.equal(Number(day.signups),12);assert.equal(Number(day.first_proofs),12);
+ const inc=await Promise.all([1,2,3].map(()=>q("SELECT gottchi_incident('base','rpc','high',1000) AS id")));assert.equal(new Set(inc.map(r=>r.rows[0].id)).size,1);
+ assert.equal((await q("SELECT gottchi_resolve_incident($1,1000) AS ok",[inc[0].rows[0].id])).rows[0].ok,true);
+ assert.equal((await q("SELECT gottchi_resolve_incident($1,1000) AS ok",[inc[0].rows[0].id])).rows[0].ok,false);
+ await q("UPDATE pilot_control SET starts_at=now()-interval '337 hours' WHERE id=1");
+ assert.equal((await q("SELECT gottchi_pilot_open() AS ok")).rows[0].ok,false);
  const updates=await Promise.all(Array.from({length:12},()=>q("INSERT INTO telegram_updates(bot_id,update_id) VALUES(1,1) ON CONFLICT DO NOTHING RETURNING update_id")));
  assert.equal(updates.reduce((n,x)=>n+x.rowCount,0),1);
  const p=(await q("INSERT INTO sponsor_partners(name,website,active) VALUES('CI','https://example.org',true) RETURNING id")).rows[0].id;

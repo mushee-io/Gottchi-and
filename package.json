@@ -1,6 +1,6 @@
 {
   "name": "gottchi-and",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,7 +18,10 @@
     "testnet:supervisor": "node scripts/testnet-supervisor.mjs",
     "testnet:notify": "node scripts/notify.mjs",
     "db:test:ci": "node --test tests/database.integration.mjs",
-    "audit:runtime": "npm audit --omit=dev --audit-level=high"
+    "audit:runtime": "npm audit --omit=dev --audit-level=high",
+    "pilot:preflight": "node scripts/pilot-preflight.mjs",
+    "pilot:monitor": "node scripts/pilot-monitor.mjs",
+    "pilot:report": "node scripts/pilot-report.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
