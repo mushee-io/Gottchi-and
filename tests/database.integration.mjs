@@ -4,7 +4,21 @@ test("isolated postgres concurrency and recovery",async t=>{
  if(process.env.GITHUB_ACTIONS!=="true"||!url||new URL(url).hostname!=="127.0.0.1"||new URL(url).pathname!=="/gottchi_ci")throw Error("Dedicated CI database only");
  const pool=new pg.Pool({connectionString:url,max:16});t.after(()=>pool.end());
  const q=(sql,args=[])=>pool.query(sql,args);
- for(const file of readdirSync("db").filter(f=>/^\d+.*\.sql$/.test(f)).sort())await q(readFileSync("db/"+file,"utf8"));
+ for(const file of readdirSync("db").filter(f=>/^\d+.*\.sql$/.test(f)).sort()){
+  if(file==="011_network_limits.sql"){
+   const pre=(await q(readFileSync("db/check-migration-011-preflight.sql","utf8"))).rows[0];
+   assert.equal(pre.database_name,"gottchi_ci");
+   for(const k of ["migration_objects_absent","budget_function_absent","pilot_function_present","campaign_paused","pilot_unscheduled","release_unapproved","pilot_closed"])assert.equal(pre[k],true,k);
+   for(const k of ["payouts_enabled","sponsors_enabled","pilot_approved"])assert.equal(pre[k],false,k);
+   for(const k of ["users","legacy_claims","payout_reservations","existing_budget_triggers"])assert.equal(pre[k],"0",k);
+   console.log(JSON.stringify({mode:"isolated_migration_011_preflight",locked:true,empty:true,objects_absent:true}));
+  }
+  await q(readFileSync("db/"+file,"utf8"));
+ }
+ const applied=(await q(readFileSync("db/check-migration-011-preflight.sql","utf8"))).rows[0];
+ assert.equal(applied.migration_objects_absent,false);
+ assert.equal(applied.budget_function_absent,false);
+ assert.equal(applied.existing_budget_triggers,"3");
  // Validate the acceptance query against an actual restricted synthetic CI role.
  const reader="gottchi_ci_phaseiv_reader";
  await q("CREATE ROLE "+reader+" NOLOGIN");
