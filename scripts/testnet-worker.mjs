@@ -1,0 +1,47 @@
+import {neon} from "@neondatabase/serverless";
+import {createPublicClient,createWalletClient,http,defineChain,parseAbi,getAddress,zeroAddress,decodeEventLog} from "viem";
+import {privateKeyToAccount} from "viem/accounts";
+import {testnetId,payoutKey,allocation} from "../src/testnet-rules.mjs";
+const need=k=>{const v=process.env[k];if(!v)throw Error("Missing "+k);return v;};
+const abi=parseAbi(["function operator() view returns (address)","function token() view returns (address)","function processed(bytes32) view returns (bool)","function distribute(bytes32,address,uint256,address,uint256,uint256)","event Paid(bytes32 indexed id,address indexed recipient,uint256 amount,address referrer,uint256 referral,uint256 burned)"]);
+async function main(){
+ if(process.env.GOTTCHI_MODE!=="testnet"||process.env.TESTNET_WORKER_ENABLED!=="true")throw Error("Worker disabled");
+ const network=process.argv[2],id=testnetId(network);if(!id)throw Error("Unsupported testnet");
+ const rpc=need("TESTNET_RPC_URL");if(new URL(rpc).protocol!=="https:")throw Error("HTTPS RPC required");
+ const chain=defineChain({id,name:network,nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:[rpc]}},testnet:true});
+ const client=createPublicClient({chain,transport:http(rpc)});
+ if(await client.getChainId()!==id)throw Error("RPC chain mismatch");
+ const address=getAddress(need("TESTNET_DISTRIBUTOR")),token=getAddress(need("TESTNET_TOKEN"));
+ const account=privateKeyToAccount(need("TESTNET_OPERATOR_KEY"));
+ if(getAddress(await client.readContract({address,abi,functionName:"operator"}))!==account.address)throw Error("Operator mismatch");
+ if(getAddress(await client.readContract({address,abi,functionName:"token"}))!==token)throw Error("Token mismatch");
+ const wallet=createWalletClient({chain,account,transport:http(rpc)});
+ const sql=neon(need("DATABASE_URL"));
+ const pending=await sql`SELECT * FROM testnet_payouts WHERE chain=${network} AND status IN ('processing','broadcast','review') ORDER BY created_at LIMIT 1`;
+ let job=pending[0];
+ if(job){
+  if(!job.tx_hash){console.log("Manual reconciliation required for "+job.payout_id);return;}
+  const receipt=await client.getTransactionReceipt({hash:job.tx_hash}).catch(()=>null);
+  if(!receipt){console.log("Receipt pending or unavailable");return;}
+  if((await client.getBlockNumber())-receipt.blockNumber<1n){console.log("Awaiting second confirmation");return;}
+  const expected=allocation(Number(job.amount),Number(job.referral_amount));
+  const paid=receipt.status==="success"&&receipt.logs.some(log=>{if(log.address.toLowerCase()!==address.toLowerCase())return false;try{const e=decodeEventLog({abi,data:log.data,topics:log.topics});return e.eventName==="Paid"&&e.args.id===payoutKey(job.payout_id)&&e.args.recipient.toLowerCase()===job.wallet&&e.args.amount===expected.user&&e.args.referrer.toLowerCase()===(job.referral_wallet??zeroAddress).toLowerCase()&&e.args.referral===expected.referrer&&e.args.burned===expected.burn;}catch{return false;}});
+  await sql`UPDATE testnet_payouts SET status=${paid?"confirmed":"review"},error_code=${paid?null:"receipt_mismatch"},updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND tx_hash=${job.tx_hash} AND status IN ('processing','broadcast','review')`;
+  console.log(paid?"Confirmed":"Manual review required");return;
+ }
+ const rows=await sql`SELECT * FROM gottchi_take_payout(${network})`;job=rows[0];if(!job){console.log("No eligible payout");return;}
+ try{
+  const key=payoutKey(job.payout_id),values=allocation(Number(job.amount),Number(job.referral_amount));
+  if(await client.readContract({address,abi,functionName:"processed",args:[key]}))throw Error("Already processed");
+  const {request}=await client.simulateContract({account,address,abi,functionName:"distribute",args:[key,getAddress(job.wallet),values.user,job.referral_wallet?getAddress(job.referral_wallet):zeroAddress,values.referrer,values.burn]});
+  const gate=await sql`SELECT 1 FROM campaign_control c CROSS JOIN testnet_control t JOIN testnet_payouts p ON p.payout_id=${job.payout_id}::uuid JOIN users u ON u.telegram_id=p.telegram_id LEFT JOIN users r ON r.telegram_id=p.referrer_id WHERE c.id=1 AND t.id=1 AND NOT c.paused AND t.enabled AND NOT u.blocked AND (p.referrer_id IS NULL OR NOT r.blocked) AND p.status='processing'`;
+  if(!gate.length)throw Error("Payout paused");
+  const hash=await wallet.writeContract(request);
+  await sql`UPDATE testnet_payouts SET status='broadcast',tx_hash=${hash},updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing'`;
+  console.log("Broadcast recorded; run worker again to confirm.");
+ }catch{
+  await sql`UPDATE testnet_payouts SET status='review',error_code='manual_reconciliation_required',updated_at=now() WHERE payout_id=${job.payout_id}::uuid AND status='processing'`;
+  console.log("Manual reconciliation required; no automatic retry.");
+ }
+}
+main().catch(()=>{console.error("Testnet worker stopped; check configuration privately.");process.exitCode=1;});
