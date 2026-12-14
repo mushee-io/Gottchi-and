@@ -10,7 +10,7 @@ export async function probe(network,env=process.env){
  const values=["TOKEN","DISTRIBUTOR","OPERATOR_ADDRESS","ADMIN_ADDRESS"].map(k=>env[prefix+k]);
  if(!rpc||values.some(v=>!v))return result("unconfigured");
  try{
- const [token,address,operator,admin]=values.map(getAddress);
+ const [token,address,operator,admin]=values.map(v=>getAddress(v));
  if([token,address,operator,admin].includes(zeroAddress)||operator===admin||token===address)return result("contract_mismatch");
  const chain=defineChain({id,name:network,nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:{default:{http:[rpc]}},testnet:true});
  const pub=createPublicClient({chain,transport:http(rpc,{timeout:5000,retryCount:0})});
