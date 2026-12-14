@@ -1,4 +1,4 @@
-import {test} from "node:test";import assert from "node:assert/strict";import pg from "pg";import {readFileSync,readdirSync} from "node:fs";import {randomUUID} from "node:crypto";
+import {test} from "node:test";import assert from "node:assert/strict";import pg from "pg";import {readFileSync,readdirSync} from "node:fs";import {randomUUID,createHash} from "node:crypto";import {execFileSync} from "node:child_process";
 const url=process.env.CI_DATABASE_URL;
 test("isolated postgres concurrency and recovery",async t=>{
  if(process.env.GITHUB_ACTIONS!=="true"||!url||new URL(url).hostname!=="127.0.0.1"||new URL(url).pathname!=="/gottchi_ci")throw Error("Dedicated CI database only");
@@ -55,4 +55,41 @@ test("isolated postgres concurrency and recovery",async t=>{
  const receipt=(await q("SELECT id FROM sponsor_revenue WHERE reference='ci_receipt'")).rows[0].id;
  const refunds=await Promise.all([1,2,3].map(i=>q("SELECT gottchi_sponsor_money(1000,$1,'GBP',600,$2,$3) AS r",[c,"refund_"+i,receipt])));
  assert.equal(refunds.filter(x=>x.rows[0].r==="recorded").length,1);
+ // Backup rehearsal uses synthetic CI data only, never Neon or a deployed database.
+ // Lock the source fixture while retaining payout evidence and historical records.
+ await q("UPDATE campaign_control SET paused=true WHERE id=1");
+ await q("UPDATE testnet_control SET enabled=false WHERE id=1");
+ await q("UPDATE sponsor_control SET enabled=false WHERE id=1");
+ await q("UPDATE pilot_control SET approved=false,starts_at=NULL WHERE id=1");
+ await q("UPDATE release_control SET security_reviewed=false,staging_verified=false,reviewed_commit=NULL,approved_at=NULL WHERE id=1");
+ const snapshot=async client=>{
+  const {rows:tables}=await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename");
+  const result={};
+  for(const {tablename} of tables){
+   if(!/^[a-z_][a-z0-9_]*$/.test(tablename))throw Error("Unexpected CI table name");
+   result[tablename]=(await client.query('SELECT to_jsonb(t)::text AS row FROM public."'+tablename+'" t ORDER BY to_jsonb(t)::text')).rows.map(x=>x.row);
+  }
+  return result;
+ };
+ const before=await snapshot(pool);
+ const docker=(args,opts={})=>execFileSync("docker",args,{maxBuffer:32*1024*1024,timeout:30000,...opts});
+ const containers=docker(["ps","--filter","ancestor=postgres:18","--format","{{.ID}}"]).toString().trim().split(/\s+/).filter(Boolean);
+ if(containers.length!==1||!(/^[a-f0-9]{12,64}$/).test(containers[0]))throw Error("Expected one isolated CI PostgreSQL service");
+ const container=containers[0];
+ const restoreName="gottchi_restore_ci_"+randomUUID().replaceAll("-","");
+ // Confirm container source contains the same synthetic payout hash before dumping.
+ const check=docker(["exec",container,"psql","-U","gottchi","-d","gottchi_ci","-At","-c","SELECT count(*) FROM testnet_payouts WHERE tx_hash='0x"+ "a".repeat(64)+"'"]).toString().trim();
+ assert.equal(check,"1");
+ const dump=docker(["exec",container,"pg_dump","-U","gottchi","-d","gottchi_ci","--format=custom","--no-owner","--no-privileges"]);
+ assert.ok(dump.length>0);
+ await q('CREATE DATABASE "'+restoreName+'"');
+ docker(["exec","-i",container,"pg_restore","-U","gottchi","--dbname",restoreName,"--exit-on-error","--no-owner","--no-privileges"],{input:dump});
+ const restoreUrl=new URL(url);restoreUrl.pathname="/"+restoreName;
+ const restored=new pg.Pool({connectionString:restoreUrl.toString(),max:2});t.after(()=>restored.end());
+ assert.deepEqual(await snapshot(restored),before);
+ const flags=(await restored.query("SELECT c.paused,t.enabled,s.enabled AS sponsors,p.approved,r.approved_at IS NOT NULL AS release_approved,gottchi_pilot_open() AS pilot_open FROM campaign_control c CROSS JOIN testnet_control t CROSS JOIN sponsor_control s CROSS JOIN pilot_control p CROSS JOIN release_control r WHERE c.id=1 AND t.id=1 AND s.id=1 AND p.id=1 AND r.id=1")).rows[0];
+ assert.deepEqual(flags,{paused:true,enabled:false,sponsors:false,approved:false,release_approved:false,pilot_open:false});
+ assert.equal((await restored.query("SELECT gottchi_requeue_unsigned(1000,$1) AS ok",[job])).rows[0].ok,false);
+ console.log(JSON.stringify({mode:"synthetic_ci_backup_restore",tables:Object.keys(before).length,backupBytes:dump.length,backupSHA256:createHash("sha256").update(dump).digest("hex"),payoutEvidencePreserved:true,locked:true,productionBackup:false,roleGrantsRestored:false}));
+
 });
