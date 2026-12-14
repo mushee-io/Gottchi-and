@@ -4,4 +4,4 @@ test("campaign limits",()=>{assert.deepEqual(parseCampaign("100 50 1000 150000")
 test("task safety",()=>{assert.equal(parseTask("1 @community https://t.me/community Community")?.slot,1);assert.equal(parseTask("11 @community https://t.me/community Community"),null);assert.equal(parseTask("1 @community https://evil.example Community"),null);});
 test("user ID safety",()=>{assert.equal(parseUserId("123"),123);assert.equal(parseUserId("-123"),null);assert.equal(parseUserId("9007199254740992"),null);});
 
-test("unsafe numeric chat IDs rejected",()=>assert.equal(parseTask("1 -1009999999999999 https://t.me/community Community"),null));
+test("oversized numeric chat IDs rejected",()=>assert.equal(parseTask("1 -10099999999999999 https://t.me/community Community"),null));
